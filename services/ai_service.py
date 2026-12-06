@@ -95,7 +95,7 @@ def analyze_code_with_gemini(
             status_code=503,
         )
 
-    resolved_model = (model_name or Config.GEMINI_MODEL).strip() or "gemini-3.8-flash"
+    resolved_model = (model_name or Config.GEMINI_MODEL).strip() or "gemini-3.5-flash-lite"
 
     language_spec = None
     auto_hint = None
@@ -151,7 +151,7 @@ def analyze_code_with_gemini(
             ) from exc
         if status_code == 404:
             raise AIServiceError(
-                "Configured GEMINI_MODEL was not found or is unavailable. Check GEMINI_MODEL in .env (for example, gemini-3.8-flash).",
+                "Configured GEMINI_MODEL was not found or is unavailable. Check GEMINI_MODEL in .env (for example, gemini-3.5-flash-lite).",
                 error_code="MODEL_NOT_FOUND",
                 status_code=502,
             ) from exc
@@ -199,7 +199,7 @@ def verify_gemini_api_key(
             status_code=400,
         )
 
-    resolved_model = (model_name or Config.GEMINI_MODEL).strip() or "gemini-3.8-flash"
+    resolved_model = (model_name or Config.GEMINI_MODEL).strip() or "gemini-3.5-flash-lite"
     try:
         client = client_factory(clean_key) if client_factory else genai.Client(api_key=clean_key)
         client.models.get(model=resolved_model)

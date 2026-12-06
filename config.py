@@ -30,8 +30,8 @@ def get_live_gemini_settings() -> tuple[str, str]:
     """
     env_values = dotenv_values(ENV_FILE) if ENV_FILE.is_file() else {}
     raw_key = str(env_values.get("GEMINI_API_KEY") or os.environ.get("GEMINI_API_KEY") or "").strip()
-    raw_model = str(env_values.get("GEMINI_MODEL") or os.environ.get("GEMINI_MODEL") or "gemini-3.8-flash").strip()
-    return raw_key, raw_model or "gemini-3.8-flash"
+    raw_model = str(env_values.get("GEMINI_MODEL") or os.environ.get("GEMINI_MODEL") or "gemini-3.5-flash-lite").strip()
+    return raw_key, raw_model or "gemini-3.5-flash-lite"
 
 
 def save_gemini_api_key_to_env(api_key: str, env_path: Path = ENV_FILE) -> None:
@@ -67,7 +67,7 @@ class Config:
     """Central configuration loaded from environment variables."""
 
     GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
-    GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.8-flash").strip() or "gemini-3.8-flash"
+    GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite"
     FLASK_ENV = os.environ.get("FLASK_ENV", "development").strip()
     FLASK_DEBUG = os.environ.get("FLASK_DEBUG", "0").strip() == "1"
     PORT = int(os.environ.get("PORT", "5000"))
