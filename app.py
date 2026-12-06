@@ -4,7 +4,7 @@ import logging
 
 from flask import Flask, jsonify, render_template, request
 
-from config import Config
+from config import Config, get_live_gemini_settings, is_valid_api_key_value
 from services.ai_service import AIServiceError, analyze_code_with_gemini
 from services.languages import get_supported_languages_payload
 from services.validation import RequestValidationError, validate_analysis_request
@@ -19,17 +19,26 @@ def create_app(test_config: dict | None = None) -> Flask:
     if test_config:
         app.config.update(test_config)
 
+    def _resolve_gemini_settings() -> tuple[str, str]:
+        if app.config.get("TESTING") or app.config.get("GEMINI_CLIENT_FACTORY"):
+            return (
+                (app.config.get("GEMINI_API_KEY") or "").strip(),
+                (app.config.get("GEMINI_MODEL") or Config.GEMINI_MODEL).strip() or "gemini-2.5-flash",
+            )
+        return get_live_gemini_settings()
+
     @app.route("/")
     def index():
         """Serve the main AI CodeMentor workspace."""
-        api_key_configured = bool((app.config.get("GEMINI_API_KEY") or "").strip())
+        api_key, model_name = _resolve_gemini_settings()
+        api_key_configured = is_valid_api_key_value(api_key)
         return render_template(
             "index.html",
             languages=get_supported_languages_payload(),
             max_code_length=app.config.get("MAX_CODE_LENGTH", Config.MAX_CODE_LENGTH),
             max_problem_length=app.config.get("MAX_PROBLEM_LENGTH", Config.MAX_PROBLEM_LENGTH),
             api_key_configured=api_key_configured,
-            model_name=app.config.get("GEMINI_MODEL", Config.GEMINI_MODEL),
+            model_name=model_name,
         )
 
     @app.route("/privacy")
@@ -45,12 +54,13 @@ def create_app(test_config: dict | None = None) -> Flask:
     @app.route("/api/health", methods=["GET"])
     def health():
         """Return safe runtime configuration status without exposing secrets."""
-        api_key_configured = bool((app.config.get("GEMINI_API_KEY") or "").strip())
+        api_key, model_name = _resolve_gemini_settings()
+        api_key_configured = is_valid_api_key_value(api_key)
         return jsonify(
             {
                 "status": "ok",
                 "api_key_configured": api_key_configured,
-                "model": app.config.get("GEMINI_MODEL", Config.GEMINI_MODEL),
+                "model": model_name,
                 "supported_languages": get_supported_languages_payload(),
                 "supported_modes": list(Config.SUPPORTED_MODES),
                 "max_code_length": app.config.get("MAX_CODE_LENGTH", Config.MAX_CODE_LENGTH),
@@ -81,11 +91,12 @@ def create_app(test_config: dict | None = None) -> Flask:
         except RequestValidationError as exc:
             return jsonify({"error": exc.message, "error_code": exc.error_code}), exc.status_code
 
+        api_key, model_name = _resolve_gemini_settings()
         try:
             analysis = analyze_code_with_gemini(
                 validated=validated,
-                api_key=app.config.get("GEMINI_API_KEY", ""),
-                model_name=app.config.get("GEMINI_MODEL", Config.GEMINI_MODEL),
+                api_key=api_key,
+                model_name=model_name,
                 client_factory=app.config.get("GEMINI_CLIENT_FACTORY"),
             )
         except AIServiceError as exc:

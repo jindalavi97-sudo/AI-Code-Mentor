@@ -3,6 +3,8 @@
 import json
 from types import SimpleNamespace
 
+from google.genai import errors as genai_errors
+
 from app import create_app
 
 
@@ -209,6 +211,50 @@ def test_missing_api_key_returns_helpful_error_without_mock_analysis():
     data = res.get_json()
     assert data["error_code"] == "MISSING_API_KEY"
     assert "analysis" not in data
+
+
+def test_placeholder_api_key_treated_as_missing():
+    app = create_app({"TESTING": True, "GEMINI_API_KEY": "your_gemini_api_key_here"})
+    client = app.test_client()
+
+    health = client.get("/api/health").get_json()
+    assert health["api_key_configured"] is False
+
+    res = client.post(
+        "/api/analyze",
+        json={"code": "print(1)", "language": "python", "mode": "teacher"},
+    )
+    assert res.status_code == 503
+    assert res.get_json()["error_code"] == "MISSING_API_KEY"
+
+
+def test_gemini_api_errors_mapped_cleanly():
+    for status_code, expected_http, expected_code in [
+        (401, 502, "API_AUTH_ERROR"),
+        (404, 502, "MODEL_NOT_FOUND"),
+        (429, 429, "RATE_LIMITED"),
+    ]:
+        def error_factory(_api_key: str, code=status_code):
+            class FailingModels:
+                def generate_content(self, **_kwargs):
+                    raise genai_errors.APIError(code, {"error": {"message": "test error", "status": "ERR"}})
+
+            return SimpleNamespace(models=FailingModels())
+
+        app = create_app(
+            {
+                "TESTING": True,
+                "GEMINI_API_KEY": "real-looking-test-key",
+                "GEMINI_CLIENT_FACTORY": error_factory,
+            }
+        )
+        client = app.test_client()
+        res = client.post(
+            "/api/analyze",
+            json={"code": "print(1)", "language": "python", "mode": "direct"},
+        )
+        assert res.status_code == expected_http
+        assert res.get_json()["error_code"] == expected_code
 
 
 def test_malformed_ai_response_returns_502():

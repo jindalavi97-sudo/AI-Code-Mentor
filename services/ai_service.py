@@ -9,7 +9,7 @@ from google.genai import errors as genai_errors
 from google.genai import types
 from pydantic import ValidationError
 
-from config import Config
+from config import Config, is_valid_api_key_value
 from prompts.direct_mode import build_direct_prompt
 from prompts.schemas import AnalysisResponse
 from prompts.teacher_mode import build_teacher_prompt
@@ -88,9 +88,9 @@ def analyze_code_with_gemini(
     Never executes user code and never returns mock output when the API key is missing.
     """
     resolved_key = (api_key if api_key is not None else Config.GEMINI_API_KEY).strip()
-    if not resolved_key:
+    if not is_valid_api_key_value(resolved_key):
         raise AIServiceError(
-            "GEMINI_API_KEY is not configured. Copy .env.example to .env, add your Google Gemini API key, and restart the server.",
+            "GEMINI_API_KEY is not configured. Open the .env file in the project root, set GEMINI_API_KEY to your Google Gemini API key, and submit again.",
             error_code="MISSING_API_KEY",
             status_code=503,
         )
@@ -143,10 +143,16 @@ def analyze_code_with_gemini(
                 error_code="RATE_LIMITED",
                 status_code=429,
             ) from exc
-        if status_code in (401, 403):
+        if status_code in (400, 401, 403):
             raise AIServiceError(
-                "Gemini API authentication failed. Verify that your GEMINI_API_KEY in .env is valid.",
+                "Gemini API rejected the request or API key. Verify that GEMINI_API_KEY in .env is a valid Google AI Studio key.",
                 error_code="API_AUTH_ERROR",
+                status_code=502,
+            ) from exc
+        if status_code == 404:
+            raise AIServiceError(
+                "Configured GEMINI_MODEL was not found or is unavailable. Check GEMINI_MODEL in .env (for example, gemini-2.5-flash).",
+                error_code="MODEL_NOT_FOUND",
                 status_code=502,
             ) from exc
         raise AIServiceError(
