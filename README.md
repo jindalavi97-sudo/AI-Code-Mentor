@@ -130,7 +130,7 @@ AI CodeMentor/
    Open `.env` and replace `your_gemini_api_key_here` with your actual `GEMINI_API_KEY`:
    ```env
    GEMINI_API_KEY=your_actual_key_here
-   GEMINI_MODEL=gemini-2.5-flash
+   GEMINI_MODEL=gemini-3.8-flash
    FLASK_ENV=development
    FLASK_DEBUG=0
    PORT=5000
@@ -176,7 +176,7 @@ Note: Automated unit tests use a mocked Gemini client factory so they run determ
 
 ## AI Model Usage & Security
 
-- **Model:** Configured via `GEMINI_MODEL` (default: `gemini-2.5-flash`) using the official `google-genai` SDK.
+- **Model:** Configured via `GEMINI_MODEL` (default: `gemini-3.8-flash`) using the official `google-genai` SDK.
 - **No Code Execution:** User-submitted code is analyzed strictly as static text via the Gemini API. The backend does not compile, evaluate, or execute submitted snippets.
 - **Secret Protection:** `GEMINI_API_KEY` is read exclusively on the backend from environment variables, `.env` is ignored by Git, and error handlers strip internal exception details.
 

@@ -33,7 +33,7 @@ def create_app(test_config: dict | None = None) -> Flask:
         if app.config.get("TESTING") or app.config.get("GEMINI_CLIENT_FACTORY"):
             return (
                 (app.config.get("GEMINI_API_KEY") or "").strip(),
-                (app.config.get("GEMINI_MODEL") or Config.GEMINI_MODEL).strip() or "gemini-2.5-flash",
+                (app.config.get("GEMINI_MODEL") or Config.GEMINI_MODEL).strip() or "gemini-3.8-flash",
             )
         return get_live_gemini_settings()
 
