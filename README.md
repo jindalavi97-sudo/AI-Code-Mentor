@@ -39,15 +39,16 @@ AI CodeMentor is designed around how an experienced programming mentor teaches: 
    - **Direct Mode:** Orders output concisely for experienced developers (Summary, Detected Issues, Complexity, Optimization Suggestions, Improved Code).
 8. **Multi-Language Support**
    - Supports **Python, Java, C, C++, JavaScript**, and **Auto-detect** via an extensible language registry in `services/languages.py`.
-9. **Web Interface & Legal Pages**
-   - Responsive dark-mode workspace with Dashboard, Code Analyzer (line-numbered editor, Paste/Clear controls, sample snippets), Code Review, Complexity Analysis, Code Optimization, Learning Center, About, Privacy Policy (`/privacy`), and Terms and Conditions (`/terms`).
-   - Browser-local `localStorage` recent analysis history (never stored in a backend database).
+9. **Web Interface, How to Use Guide & Legal Pages**
+   - Responsive dark-mode workspace with Dashboard, Code Analyzer (line-numbered editor, Paste/Clear controls, sample snippets), Code Review, Complexity Analysis, Code Optimization, Learning Center, How to Use, About, Privacy Policy (`/privacy`), and Terms and Conditions (`/terms`).
+   - Built-in localhost API key connection panel that verifies and writes `GEMINI_API_KEY` to `.env`.
+   - Local SQLite database persistence (`data/codementor.db`) via `services/database.py` with `GET /api/history`, `DELETE /api/history/<id>`, and `DELETE /api/history`.
 
 ---
 
 ## Technology Stack
 
-- **Backend:** Python 3, Flask (`app.py`, `config.py`)
+- **Backend:** Python 3, Flask (`app.py`, `config.py`), SQLite (`services/database.py`)
 - **Validation & Schemas:** Pydantic (`prompts/schemas.py`, `services/validation.py`)
 - **AI Integration:** Google Gemini API via the official `google-genai` Python SDK (`services/ai_service.py`)
 - **Frontend:** HTML5 (Jinja2 templates), CSS3, Vanilla JavaScript
@@ -60,7 +61,7 @@ AI CodeMentor is designed around how an experienced programming mentor teaches: 
 1. The browser sends `POST /api/analyze` with `{ code, language, mode, problem_statement }`.
 2. `services/validation.py` validates non-empty code, character limits (`MAX_CODE_LENGTH`, `MAX_PROBLEM_LENGTH`), supported language selection, and analysis mode.
 3. `services/ai_service.py` selects either `prompts/teacher_mode.py` or `prompts/direct_mode.py`, formats numbered lines for accurate issue citations, and calls the Gemini API using `google-genai` with `response_mime_type="application/json"` and `response_schema=AnalysisResponse`.
-4. Pydantic validates the returned JSON payload before sending it back to the frontend.
+4. Pydantic validates the returned JSON payload, `services/database.py` stores the analysis in local SQLite (`data/codementor.db`), and Flask returns the structured response to the frontend.
 5. `static/js/app.js` renders the structured response according to the active mode and updates dedicated inspection views.
 
 ```text
@@ -79,7 +80,8 @@ AI CodeMentor/
 |-- services/
 |   |-- __init__.py
 |   |-- ai_service.py
-|   `-- languages.py
+|   |-- database.py
+|   |-- languages.py
 |   `-- validation.py
 |-- templates/
 |   |-- index.html
@@ -95,6 +97,7 @@ AI CodeMentor/
 |       `-- app.js
 `-- tests/
     |-- __init__.py
+    |-- conftest.py
     |-- test_app.py
     `-- test_analysis.py
 ```

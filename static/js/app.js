@@ -1,8 +1,6 @@
 (function () {
   "use strict";
 
-  const HISTORY_STORAGE_KEY = "ai_codementor_recent_analyses_v1";
-  const MAX_HISTORY_ITEMS = 8;
   const APP_CONFIG = window.APP_CONFIG || {
     maxCodeLength: 20000,
     maxProblemLength: 3000,
@@ -144,6 +142,15 @@
   const dedicatedComplexityContainer = document.getElementById("dedicatedComplexityContainer");
   const dedicatedOptimizationContainer = document.getElementById("dedicatedOptimizationContainer");
   const dedicatedLearningContainer = document.getElementById("dedicatedLearningContainer");
+
+  const apiKeySetupPanel = document.getElementById("apiKeySetupPanel");
+  const toggleApiKeyPanelBtn = document.getElementById("toggleApiKeyPanelBtn");
+  const closeApiKeyPanelBtn = document.getElementById("closeApiKeyPanelBtn");
+  const apiKeyInput = document.getElementById("apiKeyInput");
+  const saveApiKeyBtn = document.getElementById("saveApiKeyBtn");
+  const apiKeySetupStatus = document.getElementById("apiKeySetupStatus");
+  const sidebarStatusDot = document.getElementById("sidebarStatusDot");
+  const sidebarStatusLabel = document.getElementById("sidebarStatusLabel");
 
   function escapeHtml(value) {
     if (value === null || value === undefined) {
@@ -865,44 +872,26 @@
     attachCopyHandlers(dedicatedLearningContainer, {});
   }
 
-  // Local Browser History
-  function loadHistory() {
+  // SQLite Database History
+  async function loadAndRenderHistory() {
     try {
-      const raw = localStorage.getItem(HISTORY_STORAGE_KEY);
-      const parsed = raw ? JSON.parse(raw) : [];
-      return Array.isArray(parsed) ? parsed : [];
+      const response = await fetch("/api/history");
+      if (!response.ok) {
+        throw new Error("Failed to fetch history");
+      }
+      const data = await response.json();
+      const items = Array.isArray(data.items) ? data.items : [];
+      renderHistoryItems(items);
     } catch (_err) {
-      return [];
-    }
-  }
-
-  function saveHistoryEntry(code, language, problemStatement, analysis) {
-    try {
-      const existing = loadHistory();
-      const entry = {
-        id: String(Date.now()),
-        timestamp: new Date().toLocaleString(),
-        language: analysis.code_understanding.detected_language || language,
-        selectedLanguage: language,
-        mode: analysis.mode,
-        summary: analysis.code_understanding.summary,
-        code: code,
-        problemStatement: problemStatement,
-        analysis: analysis
-      };
-      const updated = [entry].concat(existing).slice(0, MAX_HISTORY_ITEMS);
-      localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(updated));
-      renderHistory();
-    } catch (_err) {
-      // Ignore storage quota issues
-    }
-  }
-
-  function renderHistory() {
-    const items = loadHistory();
-    if (items.length === 0) {
       recentHistoryContainer.innerHTML =
-        "<p class=\"empty-state-text\">No analyses recorded in this browser yet. Run your first analysis in the Code Analyzer.</p>";
+        "<p class=\"empty-state-text\">Unable to load saved analyses from the SQLite database.</p>";
+    }
+  }
+
+  function renderHistoryItems(items) {
+    if (!Array.isArray(items) || items.length === 0) {
+      recentHistoryContainer.innerHTML =
+        "<p class=\"empty-state-text\">No analyses saved in the database yet. Run your first analysis in the Code Analyzer.</p>";
       return;
     }
 
@@ -911,9 +900,12 @@
         <div>
           <strong>${escapeHtml(item.language)} (${escapeHtml(item.mode === "direct" ? "Direct Mode" : "Teacher Mode")})</strong>
           <p class="muted-copy">${escapeHtml(item.summary)}</p>
-          <span class="history-item-meta">${escapeHtml(item.timestamp)}</span>
+          <span class="history-item-meta">${escapeHtml(item.created_at)}</span>
         </div>
-        <button type="button" class="btn btn-secondary btn-sm restore-history-btn" data-index="${idx}">Open</button>
+        <div class="history-item-actions">
+          <button type="button" class="btn btn-secondary btn-sm restore-history-btn" data-index="${idx}">Open</button>
+          <button type="button" class="btn btn-secondary btn-sm delete-history-btn" data-id="${escapeHtml(item.id)}">Delete</button>
+        </div>
       </div>
     `).join("");
 
@@ -922,30 +914,110 @@
         const idx = Number(btn.getAttribute("data-index"));
         const entry = items[idx];
         if (!entry) return;
-        languageSelect.value = entry.selectedLanguage || "python";
-        problemInput.value = entry.problemStatement || "";
+        languageSelect.value = entry.selected_language || "python";
+        problemInput.value = entry.problem_statement || "";
         codeEditor.value = entry.code || "";
         setMode(entry.mode || "teacher");
         updateEditorStatsAndLineNumbers();
         state.lastSubmittedCode = entry.code || "";
-        state.lastSubmittedLanguage = entry.selectedLanguage || "python";
-        state.lastProblemStatement = entry.problemStatement || "";
+        state.lastSubmittedLanguage = entry.selected_language || "python";
+        state.lastProblemStatement = entry.problem_statement || "";
         state.lastAnalysis = entry.analysis;
         state.activeResultTab = "all";
         renderAnalysisResults();
         navigateTo("analyzer");
       });
     });
+
+    recentHistoryContainer.querySelectorAll(".delete-history-btn").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const recordId = btn.getAttribute("data-id");
+        if (!recordId) return;
+        try {
+          const res = await fetch(`/api/history/${encodeURIComponent(recordId)}`, { method: "DELETE" });
+          if (res.ok) {
+            await loadAndRenderHistory();
+          }
+        } catch (_err) {
+          // Ignore network error
+        }
+      });
+    });
   }
 
-  clearHistoryBtn.addEventListener("click", () => {
+  clearHistoryBtn.addEventListener("click", async () => {
     try {
-      localStorage.removeItem(HISTORY_STORAGE_KEY);
+      await fetch("/api/history", { method: "DELETE" });
     } catch (_err) {
       // Ignore
     }
-    renderHistory();
+    await loadAndRenderHistory();
   });
+
+  // Gemini API Key Setup Panel
+  function showApiKeyStatus(message, isError) {
+    if (!apiKeySetupStatus) return;
+    apiKeySetupStatus.className = isError ? "alert-banner alert-error" : "alert-banner alert-success";
+    apiKeySetupStatus.innerHTML = `<p>${escapeHtml(message)}</p>`;
+  }
+
+  if (toggleApiKeyPanelBtn && apiKeySetupPanel) {
+    toggleApiKeyPanelBtn.addEventListener("click", () => {
+      apiKeySetupPanel.classList.toggle("hidden");
+    });
+  }
+
+  if (closeApiKeyPanelBtn && apiKeySetupPanel) {
+    closeApiKeyPanelBtn.addEventListener("click", () => {
+      apiKeySetupPanel.classList.add("hidden");
+    });
+  }
+
+  if (saveApiKeyBtn && apiKeyInput) {
+    saveApiKeyBtn.addEventListener("click", async () => {
+      const candidateKey = (apiKeyInput.value || "").trim();
+      if (!candidateKey) {
+        showApiKeyStatus("Please paste your Google Gemini API key before saving.", true);
+        return;
+      }
+
+      saveApiKeyBtn.disabled = true;
+      saveApiKeyBtn.textContent = "Verifying...";
+      try {
+        const response = await fetch("/api/settings/api-key", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ api_key: candidateKey })
+        });
+        const data = await response.json().catch(() => null);
+        if (!response.ok || !data || !data.saved) {
+          const msg = (data && data.error) ? data.error : `Failed with status ${response.status}.`;
+          showApiKeyStatus(msg, true);
+          return;
+        }
+
+        apiKeyInput.value = "";
+        APP_CONFIG.apiKeyConfigured = true;
+        if (sidebarStatusDot) {
+          sidebarStatusDot.classList.remove("dot-warn");
+          sidebarStatusDot.classList.add("dot-ok");
+        }
+        if (sidebarStatusLabel) {
+          sidebarStatusLabel.textContent = "Gemini API Ready";
+        }
+        if (toggleApiKeyPanelBtn) {
+          toggleApiKeyPanelBtn.textContent = "Update API Key";
+        }
+        hideError();
+        showApiKeyStatus("Gemini API key verified and saved to local .env. You can now analyze code.", false);
+      } catch (_err) {
+        showApiKeyStatus("Could not contact the local server to save the API key.", true);
+      } finally {
+        saveApiKeyBtn.disabled = false;
+        saveApiKeyBtn.textContent = "Save & Verify Key";
+      }
+    });
+  }
 
   // Submit Analysis
   async function runAnalysis() {
@@ -984,6 +1056,9 @@
         const msg = (data && data.error)
           ? data.error
           : `Request failed with HTTP status ${response.status}.`;
+        if (data && data.error_code === "MISSING_API_KEY" && apiKeySetupPanel) {
+          apiKeySetupPanel.classList.remove("hidden");
+        }
         showError(msg);
         return;
       }
@@ -994,7 +1069,7 @@
       state.lastAnalysis = data.analysis;
       state.activeResultTab = "all";
 
-      saveHistoryEntry(code, language, problemStatement, data.analysis);
+      await loadAndRenderHistory();
       renderAnalysisResults();
     } catch (_err) {
       showError("Could not reach the AI CodeMentor server. Make sure the Flask app is running locally.");
@@ -1023,6 +1098,6 @@
     navigateTo(initialHash);
   }
   updateEditorStatsAndLineNumbers();
-  renderHistory();
+  loadAndRenderHistory();
   renderDedicatedViews();
 })();

@@ -101,6 +101,15 @@
           <span>Learning Center</span>
         </button>
 
+        <button type="button" class="nav-item" data-nav="guide">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10"></circle>
+            <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path>
+            <line x1="12" y1="17" x2="12.01" y2="17"></line>
+          </svg>
+          <span>How to Use</span>
+        </button>
+
         <button type="button" class="nav-item" data-nav="about">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="10"></circle>
@@ -114,8 +123,8 @@
       <div class="sidebar-footer">
         <div class="status-card">
           <div class="status-row">
-            <span class="status-dot {{ 'dot-ok' if api_key_configured else 'dot-warn' }}"></span>
-            <span class="status-label">
+            <span id="sidebarStatusDot" class="status-dot {{ 'dot-ok' if api_key_configured else 'dot-warn' }}"></span>
+            <span id="sidebarStatusLabel" class="status-label">
               {% if api_key_configured %}
               Gemini API Ready
               {% else %}
@@ -124,6 +133,9 @@
             </span>
           </div>
           <p class="status-meta">Model: <code>{{ model_name }}</code></p>
+          <button type="button" id="toggleApiKeyPanelBtn" class="btn btn-secondary btn-sm status-action-btn">
+            {{ 'Update API Key' if api_key_configured else 'Connect API Key' }}
+          </button>
         </div>
 
         <div class="sidebar-legal">
@@ -136,16 +148,32 @@
     <!-- Main Content -->
     <div class="main-column">
       <main class="main-content">
-        {% if not api_key_configured %}
-        <div class="alert-banner alert-warning" role="status">
-          <div class="alert-title">Gemini API Key Not Configured</div>
-          <p>
-            To run live code analysis, open <code>.env</code> in the project root (or copy <code>.env.example</code> to
-            <code>.env</code>), replace <code>your_gemini_api_key_here</code> with your Google Gemini API key, save the file,
-            and refresh this page. AI CodeMentor does not fabricate fake AI responses when the key is missing.
+        <div id="apiKeySetupPanel" class="card setup-card {{ 'hidden' if api_key_configured else '' }}" role="region" aria-label="Gemini API Key Setup">
+          <div class="card-header">
+            <div>
+              <p class="eyebrow">LLM Connection Setup</p>
+              <h2>Connect Your Google Gemini API Key</h2>
+            </div>
+            <button type="button" id="closeApiKeyPanelBtn" class="btn btn-secondary btn-sm">Hide</button>
+          </div>
+          <p class="muted-copy">
+            AI CodeMentor uses the Google Gemini LLM to analyze code and does not fabricate mock responses when no API key is configured.
+            Create a key in Google AI Studio (<a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">aistudio.google.com/apikey</a>)
+            and paste it below to save it into your local <code>.env</code> file. Your key is stored only on this server and never sent back to browser scripts.
           </p>
+          <div class="api-key-form">
+            <input
+              type="password"
+              id="apiKeyInput"
+              class="text-input api-key-input"
+              autocomplete="off"
+              placeholder="Paste your GEMINI_API_KEY (starts with AIza...)"
+              aria-label="Google Gemini API Key"
+            >
+            <button type="button" id="saveApiKeyBtn" class="btn btn-primary">Save &amp; Verify Key</button>
+          </div>
+          <div id="apiKeySetupStatus" class="hidden"></div>
         </div>
-        {% endif %}
 
         <!-- 1. DASHBOARD VIEW -->
         <section id="view-dashboard" class="view-section active" aria-labelledby="dashboard-title">
@@ -257,11 +285,11 @@
 
           <div class="card">
             <div class="card-header">
-              <h2>Recent Analyses (Local Browser History)</h2>
+              <h2>Recent Analyses (Saved in SQLite Database)</h2>
               <button type="button" id="clearHistoryBtn" class="btn btn-secondary btn-sm">Clear History</button>
             </div>
             <div id="recentHistoryContainer" class="history-list">
-              <p class="empty-state-text">No analyses recorded in this browser yet. Run your first analysis in the Code Analyzer.</p>
+              <p class="empty-state-text">No analyses saved in the database yet. Run your first analysis in the Code Analyzer.</p>
             </div>
           </div>
         </section>
@@ -432,7 +460,78 @@
           <div id="dedicatedLearningContainer"></div>
         </section>
 
-        <!-- 7. ABOUT VIEW -->
+        <!-- 7. HOW TO USE VIEW -->
+        <section id="view-guide" class="view-section" aria-labelledby="guide-view-title">
+          <div class="section-heading">
+            <div>
+              <h1 id="guide-view-title">How to Use AI CodeMentor</h1>
+              <p class="muted-copy">Step-by-step guide to configuring the Gemini LLM, submitting code, and reading mentor feedback.</p>
+            </div>
+            <button type="button" class="btn btn-primary btn-sm" data-nav="analyzer">Open Code Analyzer</button>
+          </div>
+
+          <div class="grid-two">
+            <div class="card guide-step">
+              <span class="step-badge">Step 1</span>
+              <h2>Connect Your Gemini API Key</h2>
+              <p>
+                Create a Google Gemini API key in Google AI Studio (<a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">aistudio.google.com/apikey</a>).
+                Click <strong>Connect API Key</strong> in the bottom-left sidebar card (or edit <code>.env</code> directly in the project root), paste your key, and click <strong>Save &amp; Verify Key</strong>.
+              </p>
+            </div>
+
+            <div class="card guide-step">
+              <span class="step-badge">Step 2</span>
+              <h2>Enter Code &amp; Select Language</h2>
+              <p>
+                Open <strong>Code Analyzer</strong>. Select Python, Java, C, C++, JavaScript, or Auto-detect. You can type directly in the line-numbered editor, click <strong>Paste Code</strong>, or pick a built-in example from <strong>Load Example</strong>.
+              </p>
+            </div>
+
+            <div class="card guide-step">
+              <span class="step-badge">Step 3</span>
+              <h2>Pick Teacher Mode or Direct Mode</h2>
+              <p>
+                Use <strong>Teacher Mode</strong> (default) when learning: it teaches problem decomposition, inputs, outputs, and edge cases before showing issues and improved code. Switch to <strong>Direct Mode</strong> for concise review output.
+              </p>
+            </div>
+
+            <div class="card guide-step">
+              <span class="step-badge">Step 4</span>
+              <h2>Add an Optional Problem Statement</h2>
+              <p>
+                Write what your code is supposed to solve in the Problem Statement field. When provided, AI CodeMentor compares what your code currently does against your intended goal instead of guessing.
+              </p>
+            </div>
+
+            <div class="card guide-step">
+              <span class="step-badge">Step 5</span>
+              <h2>Inspect Results &amp; Practice Questions</h2>
+              <p>
+                After clicking <strong>Analyze Code</strong>, browse the unified results tabs or open <strong>Code Review</strong>, <strong>Complexity Analysis</strong>, <strong>Code Optimization</strong>, and <strong>Learning Center</strong> from the sidebar. Use copy buttons to copy code or notes, and toggle hints before checking guided answers.
+              </p>
+            </div>
+
+            <div class="card guide-step">
+              <span class="step-badge">Step 6</span>
+              <h2>Revisit or Clear Saved Database History</h2>
+              <p>
+                Completed analyses are saved automatically in the local SQLite database (<code>data/codementor.db</code>) and shown on the Dashboard. Click <strong>Open</strong> on any entry to reload its code and report, or delete individual items / clear all history anytime.
+              </p>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2>Important Notes While Using This Tool</h2>
+            <ul class="clean-list">
+              <li><strong>No Code Execution:</strong> Submitted code is analyzed strictly as static text and is never compiled or executed on the server.</li>
+              <li><strong>Theoretical Big O Estimates:</strong> Complexity metrics describe asymptotic growth, not measured runtime benchmarks.</li>
+              <li><strong>Never Paste Secrets:</strong> Do not paste API keys, passwords, or confidential data inside the code editor.</li>
+            </ul>
+          </div>
+        </section>
+
+        <!-- 8. ABOUT VIEW -->
         <section id="view-about" class="view-section" aria-labelledby="about-view-title">
           <div class="section-heading">
             <div>

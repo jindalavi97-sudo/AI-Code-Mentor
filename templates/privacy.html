@@ -44,7 +44,7 @@
           problem description are sent to the Flask backend solely to generate your requested analysis.
         </p>
         <ul class="clean-list">
-          <li>The backend does not store submitted source code in a server database.</li>
+          <li>Submitted analyses are stored locally in this server's SQLite database (<code>data/codementor.db</code>) so you can revisit recent sessions on the Dashboard, and you can delete individual records or clear all history at any time.</li>
           <li>The backend does not execute, compile, or run user-submitted source code.</li>
           <li>Your code is forwarded over HTTPS to the Google Gemini API using your configured server-side API key.</li>
         </ul>
@@ -60,11 +60,12 @@
       </section>
 
       <section class="legal-section">
-        <h2>4. Local Browser Storage</h2>
+        <h2>4. Local Database Storage &amp; Deletion</h2>
         <p>
-          To display your "Recent Analyses" list on the Dashboard during your session, AI CodeMentor stores recent analysis
-          summaries locally in your web browser's <code>localStorage</code>. This data never leaves your device unless you
-          re-submit it, and you can clear it at any time using the "Clear History" button on the Dashboard.
+          To display your "Recent Analyses" list on the Dashboard across page reloads, AI CodeMentor stores recent code
+          submissions and analysis results in a local SQLite database file (<code>data/codementor.db</code>) on the host
+          running the server. You can remove individual items or wipe the entire history table at any time using the
+          Delete and Clear History controls on the Dashboard.
         </p>
       </section>
 

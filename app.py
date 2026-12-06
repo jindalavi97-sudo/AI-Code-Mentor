@@ -4,8 +4,15 @@ import logging
 
 from flask import Flask, jsonify, render_template, request
 
-from config import Config, get_live_gemini_settings, is_valid_api_key_value
-from services.ai_service import AIServiceError, analyze_code_with_gemini
+from config import (
+    Config,
+    ENV_FILE,
+    get_live_gemini_settings,
+    is_valid_api_key_value,
+    save_gemini_api_key_to_env,
+)
+from services.ai_service import AIServiceError, analyze_code_with_gemini, verify_gemini_api_key
+from services.database import clear_analyses, delete_analysis, init_db, list_analyses, save_analysis
 from services.languages import get_supported_languages_payload
 from services.validation import RequestValidationError, validate_analysis_request
 
@@ -18,6 +25,9 @@ def create_app(test_config: dict | None = None) -> Flask:
     app.config.from_object(Config)
     if test_config:
         app.config.update(test_config)
+
+    db_path = app.config.get("DATABASE_PATH", Config.DATABASE_PATH)
+    init_db(db_path)
 
     def _resolve_gemini_settings() -> tuple[str, str]:
         if app.config.get("TESTING") or app.config.get("GEMINI_CLIENT_FACTORY"):
@@ -102,7 +112,84 @@ def create_app(test_config: dict | None = None) -> Flask:
         except AIServiceError as exc:
             return jsonify({"error": exc.message, "error_code": exc.error_code}), exc.status_code
 
-        return jsonify({"analysis": analysis}), 200
+        record_id = save_analysis(
+            db_path,
+            code=validated.code,
+            selected_language=validated.language,
+            problem_statement=validated.problem_statement,
+            analysis=analysis,
+        )
+        return jsonify({"analysis": analysis, "record_id": record_id}), 200
+
+    @app.route("/api/history", methods=["GET"])
+    def get_history():
+        """Return saved code analyses from the local SQLite database."""
+        items = list_analyses(db_path)
+        return jsonify({"items": items}), 200
+
+    @app.route("/api/history", methods=["DELETE"])
+    def remove_all_history():
+        """Clear all saved code analyses from the local SQLite database."""
+        deleted_count = clear_analyses(db_path)
+        return jsonify({"deleted_count": deleted_count}), 200
+
+    @app.route("/api/history/<int:record_id>", methods=["DELETE"])
+    def remove_history_item(record_id: int):
+        """Delete a single saved code analysis by ID."""
+        deleted = delete_analysis(db_path, record_id)
+        if not deleted:
+            return jsonify({"error": "Analysis record not found.", "error_code": "NOT_FOUND"}), 404
+        return jsonify({"deleted": True, "id": record_id}), 200
+
+    @app.route("/api/settings/api-key", methods=["POST"])
+    def save_api_key():
+        """Save and verify GEMINI_API_KEY in local .env for local development setups."""
+        remote_addr = (request.remote_addr or "").strip()
+        is_local = remote_addr in ("127.0.0.1", "::1", "")
+        if not app.config.get("TESTING") and not is_local:
+            return (
+                jsonify(
+                    {
+                        "error": "Saving API keys from the UI is restricted to localhost.",
+                        "error_code": "FORBIDDEN",
+                    }
+                ),
+                403,
+            )
+
+        payload = request.get_json(silent=True)
+        if not isinstance(payload, dict):
+            return jsonify({"error": "Request body must be JSON.", "error_code": "INVALID_JSON"}), 400
+
+        raw_key = payload.get("api_key")
+        if not isinstance(raw_key, str) or not is_valid_api_key_value(raw_key):
+            return (
+                jsonify(
+                    {
+                        "error": "Enter a valid Google Gemini API key.",
+                        "error_code": "MISSING_API_KEY",
+                    }
+                ),
+                400,
+            )
+
+        _, model_name = _resolve_gemini_settings()
+        try:
+            verify_gemini_api_key(
+                raw_key,
+                model_name=model_name,
+                client_factory=app.config.get("GEMINI_CLIENT_FACTORY"),
+            )
+        except AIServiceError as exc:
+            return jsonify({"error": exc.message, "error_code": exc.error_code}), exc.status_code
+
+        target_env = app.config.get("ENV_FILE_PATH", ENV_FILE)
+        try:
+            save_gemini_api_key_to_env(raw_key, env_path=target_env)
+        except ValueError as exc:
+            return jsonify({"error": str(exc), "error_code": "INVALID_API_KEY"}), 400
+
+        return jsonify({"saved": True, "api_key_configured": True, "model": model_name}), 200
 
     @app.errorhandler(404)
     def not_found(_err):

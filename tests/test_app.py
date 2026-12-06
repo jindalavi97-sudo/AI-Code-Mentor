@@ -137,6 +137,7 @@ def test_pages_and_required_ui_elements():
     assert "favicon.svg" in html
     assert "Privacy Policy" in html
     assert "Terms and Conditions" in html
+    assert "How to Use AI CodeMentor" in html
     assert "Made with AI" not in html
     assert "\u2014" not in html  # No em dashes
 
@@ -312,3 +313,78 @@ def test_not_found_api_returns_json():
     res = client.get("/api/does-not-exist")
     assert res.status_code == 404
     assert res.get_json()["error_code"] == "NOT_FOUND"
+
+
+def test_sqlite_history_persists_and_deletes(tmp_path):
+    db_file = tmp_path / "history.db"
+    payload = make_valid_analysis_dict(mode="teacher", detected_language="Python")
+    factory = make_fake_client_factory(json.dumps(payload))
+    app = create_app(
+        {
+            "TESTING": True,
+            "GEMINI_API_KEY": "test-key",
+            "GEMINI_CLIENT_FACTORY": factory,
+            "DATABASE_PATH": str(db_file),
+        }
+    )
+    client = app.test_client()
+
+    assert client.get("/api/history").get_json()["items"] == []
+
+    analyze_res = client.post(
+        "/api/analyze",
+        json={"code": "print('hello')", "language": "python", "mode": "teacher"},
+    )
+    assert analyze_res.status_code == 200
+    record_id = analyze_res.get_json()["record_id"]
+    assert isinstance(record_id, int)
+
+    history = client.get("/api/history").get_json()["items"]
+    assert len(history) == 1
+    assert history[0]["id"] == record_id
+    assert history[0]["code"] == "print('hello')"
+
+    del_one = client.delete(f"/api/history/{record_id}")
+    assert del_one.status_code == 200
+    assert client.get("/api/history").get_json()["items"] == []
+
+    # Save another record and test clearing all
+    client.post("/api/analyze", json={"code": "x = 2", "language": "python", "mode": "direct"})
+    assert len(client.get("/api/history").get_json()["items"]) == 1
+    clear_res = client.delete("/api/history")
+    assert clear_res.status_code == 200
+    assert clear_res.get_json()["deleted_count"] == 1
+    assert client.get("/api/history").get_json()["items"] == []
+
+
+def test_save_api_key_endpoint_verifies_writes_env_and_never_echoes_secret(tmp_path):
+    env_file = tmp_path / ".env"
+    secret = "AIza_TEST_KEY_SHOULD_NOT_ECHO"
+
+    def ok_factory(_api_key: str):
+        class OkModels:
+            def get(self, model: str):
+                return {"name": model}
+
+        return SimpleNamespace(models=OkModels())
+
+    app = create_app(
+        {
+            "TESTING": True,
+            "ENV_FILE_PATH": env_file,
+            "GEMINI_CLIENT_FACTORY": ok_factory,
+        }
+    )
+    client = app.test_client()
+
+    bad = client.post("/api/settings/api-key", json={"api_key": "your_gemini_api_key_here"})
+    assert bad.status_code == 400
+    assert bad.get_json()["error_code"] == "MISSING_API_KEY"
+
+    good = client.post("/api/settings/api-key", json={"api_key": secret})
+    assert good.status_code == 200
+    body = good.get_json()
+    assert body["saved"] is True
+    assert body["api_key_configured"] is True
+    assert secret not in good.get_data(as_text=True)
+    assert f"GEMINI_API_KEY={secret}" in env_file.read_text(encoding="utf-8")

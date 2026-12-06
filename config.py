@@ -34,6 +34,35 @@ def get_live_gemini_settings() -> tuple[str, str]:
     return raw_key, raw_model or "gemini-2.5-flash"
 
 
+def save_gemini_api_key_to_env(api_key: str, env_path: Path = ENV_FILE) -> None:
+    """Safely write GEMINI_API_KEY into the local .env file without modifying other keys."""
+    clean_key = api_key.strip()
+    if "\n" in clean_key or "\r" in clean_key:
+        raise ValueError("API key must be a single line.")
+    if not is_valid_api_key_value(clean_key):
+        raise ValueError("API key cannot be empty or a placeholder value.")
+
+    if env_path.is_file():
+        lines = env_path.read_text(encoding="utf-8").splitlines()
+    else:
+        example_path = env_path.parent / ".env.example"
+        lines = example_path.read_text(encoding="utf-8").splitlines() if example_path.is_file() else []
+
+    updated_lines: list[str] = []
+    replaced = False
+    for line in lines:
+        if line.strip().startswith("GEMINI_API_KEY="):
+            updated_lines.append(f"GEMINI_API_KEY={clean_key}")
+            replaced = True
+        else:
+            updated_lines.append(line)
+
+    if not replaced:
+        updated_lines.insert(0, f"GEMINI_API_KEY={clean_key}")
+
+    env_path.write_text("\n".join(updated_lines) + "\n", encoding="utf-8")
+
+
 class Config:
     """Central configuration loaded from environment variables."""
 
@@ -44,4 +73,5 @@ class Config:
     PORT = int(os.environ.get("PORT", "5000"))
     MAX_CODE_LENGTH = int(os.environ.get("MAX_CODE_LENGTH", "20000"))
     MAX_PROBLEM_LENGTH = int(os.environ.get("MAX_PROBLEM_LENGTH", "3000"))
+    DATABASE_PATH = os.environ.get("DATABASE_PATH", str(BASE_DIR / "data" / "codementor.db")).strip()
     SUPPORTED_MODES = ("teacher", "direct")

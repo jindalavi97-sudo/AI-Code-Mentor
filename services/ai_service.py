@@ -183,3 +183,54 @@ def analyze_code_with_gemini(
         ) from exc
 
     return _normalize_parsed_response(parsed, mode=validated.mode)
+
+
+def verify_gemini_api_key(
+    api_key: str,
+    model_name: str | None = None,
+    client_factory: Any = None,
+) -> None:
+    """Verify a candidate Gemini API key by querying the configured model metadata."""
+    clean_key = (api_key or "").strip()
+    if not is_valid_api_key_value(clean_key):
+        raise AIServiceError(
+            "Please enter a valid Google Gemini API key (not a placeholder).",
+            error_code="MISSING_API_KEY",
+            status_code=400,
+        )
+
+    resolved_model = (model_name or Config.GEMINI_MODEL).strip() or "gemini-2.5-flash"
+    try:
+        client = client_factory(clean_key) if client_factory else genai.Client(api_key=clean_key)
+        client.models.get(model=resolved_model)
+    except genai_errors.APIError as exc:
+        status_code = getattr(exc, "code", None)
+        if status_code in (400, 401, 403):
+            raise AIServiceError(
+                "The Gemini API rejected this key. Double-check your key in Google AI Studio.",
+                error_code="API_AUTH_ERROR",
+                status_code=400,
+            ) from exc
+        if status_code == 404:
+            raise AIServiceError(
+                "Configured GEMINI_MODEL was not found. Check GEMINI_MODEL in .env.",
+                error_code="MODEL_NOT_FOUND",
+                status_code=400,
+            ) from exc
+        if status_code == 429:
+            raise AIServiceError(
+                "Gemini API rate limit reached while verifying the key. Try again in a moment.",
+                error_code="RATE_LIMITED",
+                status_code=429,
+            ) from exc
+        raise AIServiceError(
+            "Unable to verify the Gemini API key right now.",
+            error_code="AI_API_ERROR",
+            status_code=502,
+        ) from exc
+    except Exception as exc:
+        raise AIServiceError(
+            "Could not reach the Gemini API to verify the key. Check your internet connection.",
+            error_code="AI_CONNECTION_ERROR",
+            status_code=502,
+        ) from exc

@@ -257,7 +257,37 @@ p:last-child {
 .status-meta {
   font-size: 0.78rem;
   color: var(--text-muted);
-  margin: 0;
+  margin: 0 0 8px 0;
+}
+
+.status-action-btn {
+  width: 100%;
+}
+
+.setup-card {
+  border-color: rgba(210, 153, 34, 0.45);
+}
+
+.api-key-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.api-key-input {
+  flex: 1;
+  min-width: 240px;
+}
+
+.history-item-actions {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.guide-step .step-badge {
+  margin-bottom: 10px;
 }
 
 .sidebar-legal {
