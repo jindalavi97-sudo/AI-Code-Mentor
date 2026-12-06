@@ -388,3 +388,35 @@ def test_save_api_key_endpoint_verifies_writes_env_and_never_echoes_secret(tmp_p
     assert body["api_key_configured"] is True
     assert secret not in good.get_data(as_text=True)
     assert f"GEMINI_API_KEY={secret}" in env_file.read_text(encoding="utf-8")
+
+
+def test_fallback_api_key_used_on_primary_rate_limit():
+    payload = make_valid_analysis_dict(mode="direct", detected_language="Python")
+    attempted_keys = []
+
+    def fallback_factory(api_key: str):
+        attempted_keys.append(api_key)
+
+        class Models:
+            def generate_content(self, **_kwargs):
+                if api_key == "primary-rate-limited":
+                    raise genai_errors.APIError(429, {"error": {"message": "quota", "status": "RESOURCE_EXHAUSTED"}})
+                return SimpleNamespace(text=json.dumps(payload))
+
+        return SimpleNamespace(models=Models())
+
+    app = create_app(
+        {
+            "TESTING": True,
+            "GEMINI_API_KEY": "primary-rate-limited",
+            "GEMINI_FALLBACK_API_KEY": "backup-working-key",
+            "GEMINI_CLIENT_FACTORY": fallback_factory,
+        }
+    )
+    client = app.test_client()
+    res = client.post(
+        "/api/analyze",
+        json={"code": "print(1)", "language": "python", "mode": "direct"},
+    )
+    assert res.status_code == 200
+    assert attempted_keys == ["primary-rate-limited", "backup-working-key"]

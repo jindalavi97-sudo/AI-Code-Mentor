@@ -34,6 +34,15 @@ def get_live_gemini_settings() -> tuple[str, str]:
     return raw_key, raw_model or "gemini-3.5-flash-lite"
 
 
+def get_live_gemini_fallback_keys() -> list[str]:
+    """Return any configured valid fallback Gemini API keys from .env or environment."""
+    env_values = dotenv_values(ENV_FILE) if ENV_FILE.is_file() else {}
+    candidates = [
+        str(env_values.get("GEMINI_FALLBACK_API_KEY") or os.environ.get("GEMINI_FALLBACK_API_KEY") or "").strip(),
+    ]
+    return [k for k in candidates if is_valid_api_key_value(k)]
+
+
 def save_gemini_api_key_to_env(api_key: str, env_path: Path = ENV_FILE) -> None:
     """Safely write GEMINI_API_KEY into the local .env file without modifying other keys."""
     clean_key = api_key.strip()
@@ -67,6 +76,7 @@ class Config:
     """Central configuration loaded from environment variables."""
 
     GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
+    GEMINI_FALLBACK_API_KEY = os.environ.get("GEMINI_FALLBACK_API_KEY", "").strip()
     GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite"
     FLASK_ENV = os.environ.get("FLASK_ENV", "development").strip()
     FLASK_DEBUG = os.environ.get("FLASK_DEBUG", "0").strip() == "1"

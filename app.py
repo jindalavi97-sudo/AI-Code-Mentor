@@ -7,6 +7,7 @@ from flask import Flask, jsonify, render_template, request
 from config import (
     Config,
     ENV_FILE,
+    get_live_gemini_fallback_keys,
     get_live_gemini_settings,
     is_valid_api_key_value,
     save_gemini_api_key_to_env,
@@ -36,6 +37,12 @@ def create_app(test_config: dict | None = None) -> Flask:
                 (app.config.get("GEMINI_MODEL") or Config.GEMINI_MODEL).strip() or "gemini-3.5-flash-lite",
             )
         return get_live_gemini_settings()
+
+    def _resolve_gemini_fallback_keys() -> list[str]:
+        if app.config.get("TESTING") or app.config.get("GEMINI_CLIENT_FACTORY"):
+            raw = (app.config.get("GEMINI_FALLBACK_API_KEY") or "").strip()
+            return [raw] if is_valid_api_key_value(raw) else []
+        return get_live_gemini_fallback_keys()
 
     @app.route("/")
     def index():
@@ -102,12 +109,14 @@ def create_app(test_config: dict | None = None) -> Flask:
             return jsonify({"error": exc.message, "error_code": exc.error_code}), exc.status_code
 
         api_key, model_name = _resolve_gemini_settings()
+        fallback_keys = _resolve_gemini_fallback_keys()
         try:
             analysis = analyze_code_with_gemini(
                 validated=validated,
                 api_key=api_key,
                 model_name=model_name,
                 client_factory=app.config.get("GEMINI_CLIENT_FACTORY"),
+                fallback_api_keys=fallback_keys,
             )
         except AIServiceError as exc:
             return jsonify({"error": exc.message, "error_code": exc.error_code}), exc.status_code

@@ -82,13 +82,21 @@ def analyze_code_with_gemini(
     api_key: str | None = None,
     model_name: str | None = None,
     client_factory: Any = None,
+    fallback_api_keys: list[str] | None = None,
 ) -> dict[str, Any]:
     """Send validated code to Google Gemini and return schema-verified analysis.
 
     Never executes user code and never returns mock output when the API key is missing.
     """
-    resolved_key = (api_key if api_key is not None else Config.GEMINI_API_KEY).strip()
-    if not is_valid_api_key_value(resolved_key):
+    primary_key = (api_key if api_key is not None else Config.GEMINI_API_KEY).strip()
+    raw_fallbacks = fallback_api_keys if fallback_api_keys is not None else [Config.GEMINI_FALLBACK_API_KEY]
+    candidate_keys: list[str] = []
+    for k in [primary_key, *raw_fallbacks]:
+        cleaned = (k or "").strip()
+        if is_valid_api_key_value(cleaned) and cleaned not in candidate_keys:
+            candidate_keys.append(cleaned)
+
+    if not candidate_keys:
         raise AIServiceError(
             "GEMINI_API_KEY is not configured. Open the .env file in the project root, set GEMINI_API_KEY to your Google Gemini API key, and submit again.",
             error_code="MISSING_API_KEY",
@@ -123,50 +131,65 @@ def analyze_code_with_gemini(
             auto_hint=auto_hint,
         )
 
-    try:
-        client = client_factory(resolved_key) if client_factory else genai.Client(api_key=resolved_key)
-        response = client.models.generate_content(
-            model=resolved_model,
-            contents=prompt,
-            config=types.GenerateContentConfig(
-                response_mime_type="application/json",
-                response_schema=AnalysisResponse,
-                temperature=0.2,
-            ),
-        )
-    except genai_errors.APIError as exc:
-        status_code = getattr(exc, "code", None)
-        logger.warning("Gemini API error occurred (status=%s)", status_code)
-        if status_code == 429:
+    response = None
+    last_error: AIServiceError | None = None
+    for idx, active_key in enumerate(candidate_keys):
+        has_next = idx + 1 < len(candidate_keys)
+        try:
+            client = client_factory(active_key) if client_factory else genai.Client(api_key=active_key)
+            response = client.models.generate_content(
+                model=resolved_model,
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                    response_schema=AnalysisResponse,
+                    temperature=0.2,
+                ),
+            )
+            last_error = None
+            break
+        except genai_errors.APIError as exc:
+            status_code = getattr(exc, "code", None)
+            logger.warning("Gemini API error occurred (status=%s, key_index=%s)", status_code, idx)
+            if status_code == 429:
+                last_error = AIServiceError(
+                    "Gemini API rate limit reached. Wait a moment and submit your request again.",
+                    error_code="RATE_LIMITED",
+                    status_code=429,
+                )
+                if has_next:
+                    continue
+                raise last_error from exc
+            if status_code in (400, 401, 403):
+                last_error = AIServiceError(
+                    "Gemini API rejected the request or API key. Verify that GEMINI_API_KEY in .env is a valid Google AI Studio key.",
+                    error_code="API_AUTH_ERROR",
+                    status_code=502,
+                )
+                if has_next and status_code in (401, 403):
+                    continue
+                raise last_error from exc
+            if status_code == 404:
+                raise AIServiceError(
+                    "Configured GEMINI_MODEL was not found or is unavailable. Check GEMINI_MODEL in .env (for example, gemini-3.5-flash-lite).",
+                    error_code="MODEL_NOT_FOUND",
+                    status_code=502,
+                ) from exc
             raise AIServiceError(
-                "Gemini API rate limit reached. Wait a moment and submit your request again.",
-                error_code="RATE_LIMITED",
-                status_code=429,
-            ) from exc
-        if status_code in (400, 401, 403):
-            raise AIServiceError(
-                "Gemini API rejected the request or API key. Verify that GEMINI_API_KEY in .env is a valid Google AI Studio key.",
-                error_code="API_AUTH_ERROR",
+                "Unable to complete analysis with the Gemini API right now. Please try again shortly.",
+                error_code="AI_API_ERROR",
                 status_code=502,
             ) from exc
-        if status_code == 404:
+        except Exception as exc:
+            logger.warning("Unexpected error communicating with Gemini API: %s", type(exc).__name__)
             raise AIServiceError(
-                "Configured GEMINI_MODEL was not found or is unavailable. Check GEMINI_MODEL in .env (for example, gemini-3.5-flash-lite).",
-                error_code="MODEL_NOT_FOUND",
+                "An error occurred while contacting the AI service. Check your internet connection and configuration.",
+                error_code="AI_CONNECTION_ERROR",
                 status_code=502,
             ) from exc
-        raise AIServiceError(
-            "Unable to complete analysis with the Gemini API right now. Please try again shortly.",
-            error_code="AI_API_ERROR",
-            status_code=502,
-        ) from exc
-    except Exception as exc:
-        logger.warning("Unexpected error communicating with Gemini API: %s", type(exc).__name__)
-        raise AIServiceError(
-            "An error occurred while contacting the AI service. Check your internet connection and configuration.",
-            error_code="AI_CONNECTION_ERROR",
-            status_code=502,
-        ) from exc
+
+    if last_error is not None:
+        raise last_error
 
     raw_text = _extract_json_text(response)
     cleaned_text = _strip_markdown_fences(raw_text)
