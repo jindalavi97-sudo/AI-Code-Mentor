@@ -277,6 +277,9 @@
     });
 
     closeMobileSidebar();
+    if (window.location.hash !== "#" + viewName) {
+      history.replaceState(null, "", "#" + viewName);
+    }
     window.scrollTo({ top: 0, behavior: "auto" });
   }
 
@@ -537,7 +540,7 @@
 
     let issuesHtml = "";
     if (isGood) {
-      issuesHtml = `<div class="alert-banner alert-warning" style="background-color: var(--success-bg); border-color: rgba(46,160,67,0.4);">
+      issuesHtml = `<div class="alert-banner alert-success">
         <div class="alert-title">Code Review Check Passed</div>
         <p>${escapeHtml(review.summary)}</p>
       </div>`;
@@ -757,7 +760,8 @@
     resultsSection.classList.remove("hidden");
     resultsModeEyebrow.textContent = activeMode === "direct" ? "Direct Mode Analysis" : "Teacher Mode Analysis";
     resultsTitle.textContent = `${analysis.code_understanding.detected_language} Code Analysis`;
-    switchModeReanalyzeBtn.textContent = activeMode === "teacher" ? "Switch to Direct Mode" : "Switch to Teacher Mode";
+    switchModeReanalyzeBtn.textContent =
+      activeMode === "teacher" ? "Re-analyze in Direct Mode" : "Re-analyze in Teacher Mode";
 
     renderTabsForMode(activeMode);
 
@@ -1014,6 +1018,10 @@
   });
 
   // Initial render
+  const initialHash = (window.location.hash || "").replace("#", "");
+  if (initialHash && document.getElementById("view-" + initialHash)) {
+    navigateTo(initialHash);
+  }
   updateEditorStatsAndLineNumbers();
   renderHistory();
   renderDedicatedViews();
