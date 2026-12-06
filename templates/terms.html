@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Terms and Conditions | AI CodeMentor</title>
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body class="legal-body">
+  <header class="legal-header">
+    <div class="legal-header-inner">
+      <a href="{{ url_for('index') }}" class="brand-link">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="16 18 22 12 16 6"></polyline>
+            <polyline points="8 6 2 12 8 18"></polyline>
+          </svg>
+        </span>
+        <span class="brand-name">AI CodeMentor</span>
+      </a>
+      <a href="{{ url_for('index') }}" class="btn btn-secondary btn-sm">Back to Workspace</a>
+    </div>
+  </header>
+
+  <main class="legal-main">
+    <article class="card legal-card">
+      <p class="eyebrow">Legal Documentation</p>
+      <h1>Terms and Conditions</h1>
+      <p class="legal-meta">Effective Date: December 6, 2026</p>
+
+      <section class="legal-section">
+        <h2>1. Educational Purpose</h2>
+        <p>
+          AI CodeMentor is provided as an educational programming assistant designed to help students and developers
+          understand logic, spot potential issues, reason about Big O complexity, and explore code improvements.
+        </p>
+      </section>
+
+      <section class="legal-section">
+        <h2>2. No Warranty on Automated Analysis</h2>
+        <p>
+          AI-generated explanations, complexity estimates, and suggested code changes are provided on an "as is" basis.
+          Because static AI review does not compile or execute your code, outputs may contain inaccuracies or miss
+          context-specific requirements. You are responsible for reviewing, compiling, and testing any code before using
+          it in coursework, interviews, or production systems.
+        </p>
+      </section>
+
+      <section class="legal-section">
+        <h2>3. Theoretical Complexity vs. Benchmarks</h2>
+        <p>
+          Big O time and space complexity estimates reflect theoretical asymptotic analysis based on the submitted snippet.
+          They are not measured runtime benchmarks and do not guarantee specific execution speeds on target hardware.
+        </p>
+      </section>
+
+      <section class="legal-section">
+        <h2>4. Acceptable Use</h2>
+        <ul class="clean-list">
+          <li>Do not submit malicious payloads, exploit scripts, or secrets such as API keys and credentials.</li>
+          <li>Respect academic integrity policies when using AI CodeMentor for school or university assignments.</li>
+          <li>Do not attempt to overload or disrupt the application API beyond normal usage limits.</li>
+        </ul>
+      </section>
+
+      <section class="legal-section">
+        <h2>5. Limitation of Liability</h2>
+        <p>
+          The maintainers of AI CodeMentor are not liable for any direct, indirect, or incidental damages resulting from
+          reliance on generated explanations, code review feedback, or suggested optimizations.
+        </p>
+      </section>
+    </article>
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <span>AI CodeMentor - Programming Reasoning and Code Quality Workbench</span>
+      <div class="footer-links">
+        <a href="{{ url_for('index') }}">Workspace</a>
+        <a href="{{ url_for('privacy_policy') }}">Privacy Policy</a>
+        <a href="{{ url_for('terms_conditions') }}">Terms and Conditions</a>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

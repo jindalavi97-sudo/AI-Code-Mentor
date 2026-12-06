@@ -1,0 +1,268 @@
+"""Flask route, UI contract, validation, and error-handling tests for AI CodeMentor."""
+
+import json
+from types import SimpleNamespace
+
+from app import create_app
+
+
+def make_valid_analysis_dict(
+    mode: str = "teacher",
+    detected_language: str = "Python",
+    overall_status: str = "looks_good",
+    issues: list | None = None,
+    optimization_available: bool = False,
+    improved_code: str = "print('ok')",
+    worst_case_time: str = "O(n)",
+    auxiliary_space: str = "O(1)",
+    explanation: str = "Single pass over n items.",
+) -> dict:
+    """Build a valid schema-compliant analysis dictionary for mocked Gemini responses."""
+    return {
+        "mode": mode,
+        "code_understanding": {
+            "detected_language": detected_language,
+            "apparent_purpose": "Demonstrates the submitted logic based strictly on the source code.",
+            "intended_purpose_comparison": "Matches the stated problem statement or no problem statement was supplied.",
+            "summary": "Processes the given inputs and produces the expected result.",
+            "key_components": [
+                {"name": "solve", "kind": "function", "purpose": "Main processing function."}
+            ],
+            "step_by_step_execution": [
+                "1. Initialize variables.",
+                "2. Process input elements.",
+                "3. Return final value."
+            ],
+            "expected_output": "Depends on the input arguments passed to the function.",
+            "assumptions_and_uncertainties": [
+                "Assumes valid input types unless explicitly checked."
+            ],
+        },
+        "thinking_process": {
+            "understand_problem": "Read the problem requirements carefully before coding.",
+            "inputs": ["Collection or numeric input"],
+            "expected_outputs": ["Computed result matching specification"],
+            "subtasks": ["Validate edge cases", "Iterate or recurse cleanly", "Return result"],
+            "relevant_concepts": ["Loops", "Conditionals", "Asymptotic complexity"],
+            "chosen_approach": "Use a straightforward algorithm matching the constraints.",
+            "logical_solution": "Track state incrementally and handle empty or boundary inputs.",
+            "edge_cases": ["Empty input", "Single-element input", "Negative or zero values"],
+        },
+        "code_review": {
+            "overall_status": overall_status,
+            "summary": (
+                "The submitted code appears correct with no significant issues found."
+                if overall_status == "looks_good"
+                else "Issues were identified in the submitted code."
+            ),
+            "issues": issues or [],
+        },
+        "complexity_analysis": {
+            "best_case_time": "O(1)",
+            "average_case_time": worst_case_time,
+            "worst_case_time": worst_case_time,
+            "auxiliary_space": auxiliary_space,
+            "input_space": "O(n)",
+            "explanation": explanation,
+            "bottlenecks": ["None for small inputs"] if overall_status == "looks_good" else ["See review issues"],
+            "theoretical_vs_measured_note": (
+                "These are theoretical Big O estimates, not measured runtime benchmarks."
+            ),
+            "assumptions": ["Input size is represented by n."],
+        },
+        "optimization": {
+            "optimization_available": optimization_available,
+            "reason_if_none": "" if optimization_available else "The original implementation is already clean and appropriate.",
+            "original_complexity_summary": worst_case_time,
+            "improved_complexity_summary": "O(n)" if optimization_available else worst_case_time,
+            "improved_code": improved_code,
+            "changes_made": (
+                [{"change": "Refined approach", "why_it_matters": "Improves clarity or efficiency."}]
+                if optimization_available
+                else []
+            ),
+            "tradeoffs": "Minimal additional memory or negligible overhead.",
+            "readability_notes": "Keep variable names descriptive and logic flat.",
+        },
+        "learning_assistant": {
+            "key_takeaway_summary": "Understanding inputs, edge cases, and complexity prevents subtle bugs.",
+            "important_concepts": ["Control flow", "Time and space complexity"],
+            "common_mistakes_to_avoid": ["Skipping boundary checks"],
+            "further_study_topics": ["Data structures", "Algorithmic trade-offs"],
+            "practice_questions": [
+                {
+                    "question": "What happens when the input collection is empty?",
+                    "hint": "Trace the first loop or base condition.",
+                    "guided_answer": "An empty input should be handled gracefully without crashing."
+                },
+                {
+                    "question": "How does memory usage scale as input grows?",
+                    "hint": "Check auxiliary allocations and call stack depth.",
+                    "guided_answer": "Count extra structures or recursive stack frames created during execution."
+                }
+            ],
+        },
+    }
+
+
+def make_fake_client_factory(payload_text: str):
+    """Create a fake Gemini client factory returning a fixed response payload."""
+
+    class FakeModels:
+        def __init__(self, calls):
+            self._calls = calls
+
+        def generate_content(self, **kwargs):
+            self._calls.append(kwargs)
+            return SimpleNamespace(text=payload_text)
+
+    calls = []
+
+    def factory(_api_key: str):
+        return SimpleNamespace(models=FakeModels(calls))
+
+    factory.calls = calls
+    return factory
+
+
+def test_pages_and_required_ui_elements():
+    app = create_app({"TESTING": True, "GEMINI_API_KEY": ""})
+    client = app.test_client()
+
+    home = client.get("/")
+    assert home.status_code == 200
+    html = home.get_data(as_text=True)
+    assert "favicon.svg" in html
+    assert "Privacy Policy" in html
+    assert "Terms and Conditions" in html
+    assert "Made with AI" not in html
+    assert "\u2014" not in html  # No em dashes
+
+    privacy = client.get("/privacy")
+    assert privacy.status_code == 200
+    assert "Privacy Policy" in privacy.get_data(as_text=True)
+
+    terms = client.get("/terms")
+    assert terms.status_code == 200
+    assert "Terms and Conditions" in terms.get_data(as_text=True)
+
+    favicon = client.get("/static/favicon.svg")
+    assert favicon.status_code == 200
+
+
+def test_health_endpoint_does_not_leak_api_key():
+    secret = "AIzaSy_SECRET_TEST_KEY_DO_NOT_LEAK"
+    app = create_app({"TESTING": True, "GEMINI_API_KEY": secret})
+    client = app.test_client()
+
+    res = client.get("/api/health")
+    assert res.status_code == 200
+    body = res.get_json()
+    assert body["api_key_configured"] is True
+    assert secret not in res.get_data(as_text=True)
+
+
+def test_empty_code_input_rejected():
+    app = create_app({"TESTING": True, "GEMINI_API_KEY": "dummy-key"})
+    client = app.test_client()
+
+    res = client.post("/api/analyze", json={"code": "   ", "language": "python", "mode": "teacher"})
+    assert res.status_code == 400
+    data = res.get_json()
+    assert data["error_code"] == "EMPTY_CODE"
+
+
+def test_unsupported_language_rejected():
+    app = create_app({"TESTING": True, "GEMINI_API_KEY": "dummy-key"})
+    client = app.test_client()
+
+    res = client.post(
+        "/api/analyze",
+        json={"code": "puts 'hello'", "language": "brainfuck_unknown", "mode": "teacher"},
+    )
+    assert res.status_code == 400
+    data = res.get_json()
+    assert data["error_code"] == "UNSUPPORTED_LANGUAGE"
+
+
+def test_excessively_long_code_rejected():
+    app = create_app({"TESTING": True, "GEMINI_API_KEY": "dummy-key", "MAX_CODE_LENGTH": 50})
+    client = app.test_client()
+
+    res = client.post(
+        "/api/analyze",
+        json={"code": "x = 1\n" * 30, "language": "python", "mode": "teacher"},
+    )
+    assert res.status_code == 400
+    assert res.get_json()["error_code"] == "CODE_TOO_LONG"
+
+
+def test_missing_api_key_returns_helpful_error_without_mock_analysis():
+    app = create_app({"TESTING": True, "GEMINI_API_KEY": ""})
+    client = app.test_client()
+
+    res = client.post(
+        "/api/analyze",
+        json={"code": "def add(a, b):\n    return a + b", "language": "python", "mode": "teacher"},
+    )
+    assert res.status_code == 503
+    data = res.get_json()
+    assert data["error_code"] == "MISSING_API_KEY"
+    assert "analysis" not in data
+
+
+def test_malformed_ai_response_returns_502():
+    factory = make_fake_client_factory("{not valid json")
+    app = create_app(
+        {
+            "TESTING": True,
+            "GEMINI_API_KEY": "dummy-key",
+            "GEMINI_CLIENT_FACTORY": factory,
+        }
+    )
+    client = app.test_client()
+
+    res = client.post(
+        "/api/analyze",
+        json={"code": "print(1)", "language": "python", "mode": "teacher"},
+    )
+    assert res.status_code == 502
+    data = res.get_json()
+    assert data["error_code"] == "INVALID_AI_RESPONSE"
+
+
+def test_api_exception_does_not_leak_secret_key():
+    secret = "SECRET_GEMINI_KEY_999"
+
+    def failing_factory(_api_key: str):
+        class BrokenModels:
+            def generate_content(self, **_kwargs):
+                raise RuntimeError(f"Connection failed for key {secret}")
+
+        return SimpleNamespace(models=BrokenModels())
+
+    app = create_app(
+        {
+            "TESTING": True,
+            "GEMINI_API_KEY": secret,
+            "GEMINI_CLIENT_FACTORY": failing_factory,
+        }
+    )
+    client = app.test_client()
+
+    res = client.post(
+        "/api/analyze",
+        json={"code": "print(1)", "language": "python", "mode": "direct"},
+    )
+    assert res.status_code == 502
+    raw = res.get_data(as_text=True)
+    assert secret not in raw
+    assert res.get_json()["error_code"] == "AI_CONNECTION_ERROR"
+
+
+def test_not_found_api_returns_json():
+    app = create_app({"TESTING": True})
+    client = app.test_client()
+    res = client.get("/api/does-not-exist")
+    assert res.status_code == 404
+    assert res.get_json()["error_code"] == "NOT_FOUND"

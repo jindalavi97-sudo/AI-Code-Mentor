@@ -1,0 +1,179 @@
+"""Gemini API integration service for AI CodeMentor."""
+
+import json
+import logging
+from typing import Any
+
+from google import genai
+from google.genai import errors as genai_errors
+from google.genai import types
+from pydantic import ValidationError
+
+from config import Config
+from prompts.direct_mode import build_direct_prompt
+from prompts.schemas import AnalysisResponse
+from prompts.teacher_mode import build_teacher_prompt
+from services.languages import (
+    AUTO_DETECT_KEY,
+    detect_language_heuristic,
+    get_language_spec,
+)
+from services.validation import ValidatedAnalysisInput
+
+logger = logging.getLogger(__name__)
+
+
+class AIServiceError(Exception):
+    """Domain-level error returned safely to the API layer without leaking secrets."""
+
+    def __init__(self, message: str, error_code: str, status_code: int = 502):
+        super().__init__(message)
+        self.message = message
+        self.error_code = error_code
+        self.status_code = status_code
+
+
+def _extract_json_text(response: Any) -> str:
+    """Safely extract text payload from Gemini response object."""
+    text = getattr(response, "text", None)
+    if isinstance(text, str) and text.strip():
+        return text.strip()
+    raise AIServiceError(
+        "The AI service returned an empty response. Please try analyzing again.",
+        error_code="EMPTY_AI_RESPONSE",
+        status_code=502,
+    )
+
+
+def _strip_markdown_fences(raw_text: str) -> str:
+    """Remove accidental markdown code fences around JSON if a model includes them."""
+    cleaned = raw_text.strip()
+    if cleaned.startswith("```"):
+        lines = cleaned.splitlines()
+        if lines and lines[0].startswith("```"):
+            lines = lines[1:]
+        if lines and lines[-1].strip() == "```":
+            lines = lines[:-1]
+        cleaned = "\n".join(lines).strip()
+    return cleaned
+
+
+def _normalize_parsed_response(parsed: AnalysisResponse, mode: str) -> dict[str, Any]:
+    """Normalize validated Pydantic data into a clean dictionary."""
+    data = parsed.model_dump()
+    data["mode"] = mode
+
+    status = str(data["code_review"].get("overall_status", "")).strip().lower()
+    if status not in ("issues_found", "looks_good"):
+        status = "issues_found" if data["code_review"].get("issues") else "looks_good"
+    data["code_review"]["overall_status"] = status
+
+    for issue in data["code_review"].get("issues", []):
+        sev = str(issue.get("severity", "medium")).strip().lower()
+        if sev not in ("high", "medium", "low", "info"):
+            sev = "medium"
+        issue["severity"] = sev
+
+    return data
+
+
+def analyze_code_with_gemini(
+    validated: ValidatedAnalysisInput,
+    api_key: str | None = None,
+    model_name: str | None = None,
+    client_factory: Any = None,
+) -> dict[str, Any]:
+    """Send validated code to Google Gemini and return schema-verified analysis.
+
+    Never executes user code and never returns mock output when the API key is missing.
+    """
+    resolved_key = (api_key if api_key is not None else Config.GEMINI_API_KEY).strip()
+    if not resolved_key:
+        raise AIServiceError(
+            "GEMINI_API_KEY is not configured. Copy .env.example to .env, add your Google Gemini API key, and restart the server.",
+            error_code="MISSING_API_KEY",
+            status_code=503,
+        )
+
+    resolved_model = (model_name or Config.GEMINI_MODEL).strip() or "gemini-2.5-flash"
+
+    language_spec = None
+    auto_hint = None
+    if validated.language == AUTO_DETECT_KEY:
+        language_label = "Auto-detect"
+        auto_hint = detect_language_heuristic(validated.code)
+    else:
+        language_spec = get_language_spec(validated.language)
+        language_label = language_spec.display_name if language_spec else validated.language
+
+    if validated.mode == "direct":
+        prompt = build_direct_prompt(
+            code=validated.code,
+            language_label=language_label,
+            language_spec=language_spec,
+            problem_statement=validated.problem_statement,
+            auto_hint=auto_hint,
+        )
+    else:
+        prompt = build_teacher_prompt(
+            code=validated.code,
+            language_label=language_label,
+            language_spec=language_spec,
+            problem_statement=validated.problem_statement,
+            auto_hint=auto_hint,
+        )
+
+    try:
+        client = client_factory(resolved_key) if client_factory else genai.Client(api_key=resolved_key)
+        response = client.models.generate_content(
+            model=resolved_model,
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                response_mime_type="application/json",
+                response_schema=AnalysisResponse,
+                temperature=0.2,
+            ),
+        )
+    except genai_errors.APIError as exc:
+        status_code = getattr(exc, "code", None)
+        logger.warning("Gemini API error occurred (status=%s)", status_code)
+        if status_code == 429:
+            raise AIServiceError(
+                "Gemini API rate limit reached. Wait a moment and submit your request again.",
+                error_code="RATE_LIMITED",
+                status_code=429,
+            ) from exc
+        if status_code in (401, 403):
+            raise AIServiceError(
+                "Gemini API authentication failed. Verify that your GEMINI_API_KEY in .env is valid.",
+                error_code="API_AUTH_ERROR",
+                status_code=502,
+            ) from exc
+        raise AIServiceError(
+            "Unable to complete analysis with the Gemini API right now. Please try again shortly.",
+            error_code="AI_API_ERROR",
+            status_code=502,
+        ) from exc
+    except Exception as exc:
+        logger.warning("Unexpected error communicating with Gemini API: %s", type(exc).__name__)
+        raise AIServiceError(
+            "An error occurred while contacting the AI service. Check your internet connection and configuration.",
+            error_code="AI_CONNECTION_ERROR",
+            status_code=502,
+        ) from exc
+
+    raw_text = _extract_json_text(response)
+    cleaned_text = _strip_markdown_fences(raw_text)
+
+    try:
+        payload_dict = json.loads(cleaned_text)
+        parsed = AnalysisResponse.model_validate(payload_dict)
+    except (json.JSONDecodeError, ValidationError) as exc:
+        logger.warning("Malformed structured response from Gemini: %s", type(exc).__name__)
+        raise AIServiceError(
+            "The AI service returned a malformed analysis payload that failed schema validation. Please try again.",
+            error_code="INVALID_AI_RESPONSE",
+            status_code=502,
+        ) from exc
+
+    return _normalize_parsed_response(parsed, mode=validated.mode)

@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Privacy Policy | AI CodeMentor</title>
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body class="legal-body">
+  <header class="legal-header">
+    <div class="legal-header-inner">
+      <a href="{{ url_for('index') }}" class="brand-link">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="16 18 22 12 16 6"></polyline>
+            <polyline points="8 6 2 12 8 18"></polyline>
+          </svg>
+        </span>
+        <span class="brand-name">AI CodeMentor</span>
+      </a>
+      <a href="{{ url_for('index') }}" class="btn btn-secondary btn-sm">Back to Workspace</a>
+    </div>
+  </header>
+
+  <main class="legal-main">
+    <article class="card legal-card">
+      <p class="eyebrow">Legal Documentation</p>
+      <h1>Privacy Policy</h1>
+      <p class="legal-meta">Effective Date: December 6, 2026</p>
+
+      <section class="legal-section">
+        <h2>1. Overview</h2>
+        <p>
+          AI CodeMentor is an educational code analysis web application. This Privacy Policy explains what information
+          is processed when you submit source code for mentoring, review, complexity estimation, and optimization.
+        </p>
+      </section>
+
+      <section class="legal-section">
+        <h2>2. Data You Submit</h2>
+        <p>
+          When you click "Analyze Code", the source code, selected programming language, analysis mode, and optional
+          problem description are sent to the Flask backend solely to generate your requested analysis.
+        </p>
+        <ul class="clean-list">
+          <li>The backend does not store submitted source code in a server database.</li>
+          <li>The backend does not execute, compile, or run user-submitted source code.</li>
+          <li>Your code is forwarded over HTTPS to the Google Gemini API using your configured server-side API key.</li>
+        </ul>
+      </section>
+
+      <section class="legal-section">
+        <h2>3. Third-Party AI Processing</h2>
+        <p>
+          Analysis requests are processed by the Google Gemini API. Data sent to the Gemini API is governed by Google's
+          API terms and privacy practices for your API project configuration. Do not submit passwords, API keys, private
+          tokens, proprietary company secrets, or sensitive personal data in code snippets.
+        </p>
+      </section>
+
+      <section class="legal-section">
+        <h2>4. Local Browser Storage</h2>
+        <p>
+          To display your "Recent Analyses" list on the Dashboard during your session, AI CodeMentor stores recent analysis
+          summaries locally in your web browser's <code>localStorage</code>. This data never leaves your device unless you
+          re-submit it, and you can clear it at any time using the "Clear History" button on the Dashboard.
+        </p>
+      </section>
+
+      <section class="legal-section">
+        <h2>5. Server Logs and Security</h2>
+        <p>
+          Server logs record basic operational events (such as HTTP status codes and error categories) for reliability.
+          API keys and full source code submissions are intentionally excluded from error responses and application logs.
+        </p>
+      </section>
+    </article>
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <span>AI CodeMentor - Programming Reasoning and Code Quality Workbench</span>
+      <div class="footer-links">
+        <a href="{{ url_for('index') }}">Workspace</a>
+        <a href="{{ url_for('privacy_policy') }}">Privacy Policy</a>
+        <a href="{{ url_for('terms_conditions') }}">Terms and Conditions</a>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

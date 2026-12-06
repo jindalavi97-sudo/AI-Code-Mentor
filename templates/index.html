@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI CodeMentor | Code Understanding, Review, and Optimization</title>
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Mobile top bar -->
+    <header class="mobile-header">
+      <button type="button" id="sidebarToggleBtn" class="icon-btn" aria-label="Toggle navigation menu" aria-expanded="false">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="3" y1="6" x2="21" y2="6"></line>
+          <line x1="3" y1="12" x2="21" y2="12"></line>
+          <line x1="3" y1="18" x2="21" y2="18"></line>
+        </svg>
+      </button>
+      <div class="brand-link">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="16 18 22 12 16 6"></polyline>
+            <polyline points="8 6 2 12 8 18"></polyline>
+          </svg>
+        </span>
+        <span class="brand-name">AI CodeMentor</span>
+      </div>
+      <button type="button" class="btn btn-primary btn-sm" data-nav="analyzer">Analyze</button>
+    </header>
+
+    <div id="sidebarBackdrop" class="sidebar-backdrop hidden"></div>
+
+    <!-- Sidebar navigation -->
+    <aside id="sidebar" class="sidebar" aria-label="Primary navigation">
+      <div class="sidebar-header">
+        <a href="#dashboard" class="brand-link" data-nav="dashboard">
+          <span class="brand-mark" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="16 18 22 12 16 6"></polyline>
+              <polyline points="8 6 2 12 8 18"></polyline>
+            </svg>
+          </span>
+          <div>
+            <span class="brand-name">AI CodeMentor</span>
+            <span class="brand-sub">Reasoning &amp; Review</span>
+          </div>
+        </a>
+      </div>
+
+      <nav class="sidebar-nav">
+        <button type="button" class="nav-item active" data-nav="dashboard">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="7" height="7"></rect>
+            <rect x="14" y="3" width="7" height="7"></rect>
+            <rect x="14" y="14" width="7" height="7"></rect>
+            <rect x="3" y="14" width="7" height="7"></rect>
+          </svg>
+          <span>Dashboard</span>
+        </button>
+
+        <button type="button" class="nav-item" data-nav="analyzer">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="16 18 22 12 16 6"></polyline>
+            <polyline points="8 6 2 12 8 18"></polyline>
+          </svg>
+          <span>Code Analyzer</span>
+        </button>
+
+        <button type="button" class="nav-item" data-nav="review">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+            <polyline points="14 2 14 8 20 8"></polyline>
+            <line x1="9" y1="15" x2="15" y2="15"></line>
+          </svg>
+          <span>Code Review</span>
+        </button>
+
+        <button type="button" class="nav-item" data-nav="complexity">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="20" x2="18" y2="10"></line>
+            <line x1="12" y1="20" x2="12" y2="4"></line>
+            <line x1="6" y1="20" x2="6" y2="14"></line>
+          </svg>
+          <span>Complexity Analysis</span>
+        </button>
+
+        <button type="button" class="nav-item" data-nav="optimization">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+          </svg>
+          <span>Code Optimization</span>
+        </button>
+
+        <button type="button" class="nav-item" data-nav="learning">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path>
+            <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path>
+          </svg>
+          <span>Learning Center</span>
+        </button>
+
+        <button type="button" class="nav-item" data-nav="about">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10"></circle>
+            <line x1="12" y1="16" x2="12" y2="12"></line>
+            <line x1="12" y1="8" x2="12.01" y2="8"></line>
+          </svg>
+          <span>About</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="status-card">
+          <div class="status-row">
+            <span class="status-dot {{ 'dot-ok' if api_key_configured else 'dot-warn' }}"></span>
+            <span class="status-label">
+              {% if api_key_configured %}
+              Gemini API Ready
+              {% else %}
+              API Key Missing
+              {% endif %}
+            </span>
+          </div>
+          <p class="status-meta">Model: <code>{{ model_name }}</code></p>
+        </div>
+
+        <div class="sidebar-legal">
+          <a href="{{ url_for('privacy_policy') }}">Privacy Policy</a>
+          <a href="{{ url_for('terms_conditions') }}">Terms &amp; Conditions</a>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Content -->
+    <div class="main-column">
+      <main class="main-content">
+        {% if not api_key_configured %}
+        <div class="alert-banner alert-warning" role="status">
+          <div class="alert-title">Gemini API Key Not Configured</div>
+          <p>
+            To run live code analysis, copy <code>.env.example</code> to <code>.env</code>, set
+            <code>GEMINI_API_KEY</code> to your Google Gemini API key, and restart the Flask server.
+            AI CodeMentor does not fabricate fake AI responses when the key is missing.
+          </p>
+        </div>
+        {% endif %}
+
+        <!-- 1. DASHBOARD VIEW -->
+        <section id="view-dashboard" class="view-section active" aria-labelledby="dashboard-title">
+          <div class="page-header card">
+            <div class="page-header-copy">
+              <p class="eyebrow">Programming Reasoning &amp; Code Review Workbench</p>
+              <h1 id="dashboard-title">Don't just fix code. Understand it, review it, and optimize it.</h1>
+              <p class="lead-text">
+                Submit a snippet in Python, Java, C, C++, or JavaScript. AI CodeMentor walks through the underlying logic,
+                flags concrete mistakes, estimates Big O complexity, suggests behavior-preserving improvements, and generates
+                practice questions so you build real problem-solving habits.
+              </p>
+              <div class="action-row">
+                <button type="button" class="btn btn-primary" data-nav="analyzer">Start Code Analysis</button>
+                <button type="button" class="btn btn-secondary" id="trySampleFromDashboardBtn">Load Sample &amp; Open Editor</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid-two">
+            <div class="card">
+              <div class="card-header">
+                <h2>Analysis Modes</h2>
+                <span class="badge badge-neutral">Switch Anytime</span>
+              </div>
+              <div class="mode-overview-list">
+                <div class="mode-overview-item">
+                  <div class="mode-overview-title">
+                    <strong>Teacher Mode</strong>
+                    <span class="badge badge-info">Default</span>
+                  </div>
+                  <p>
+                    Structured for students and interview prep. Explains how to think through inputs, subtasks, and edge cases
+                    before examining bugs, complexity, optimized code, and key takeaways.
+                  </p>
+                </div>
+                <div class="mode-overview-item">
+                  <div class="mode-overview-title">
+                    <strong>Direct Mode</strong>
+                    <span class="badge badge-neutral">Experienced</span>
+                  </div>
+                  <p>
+                    Structured for working developers. Starts directly with code summary, detected issues, Big O complexity,
+                    optimization notes, and improved code.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <h2>Supported Languages</h2>
+                <span class="badge badge-neutral">Static Text Analysis</span>
+              </div>
+              <p class="muted-copy">
+                Choose a language manually or select Auto-detect. No submitted code is ever executed on the server.
+              </p>
+              <div class="language-grid">
+                {% for lang in languages %}
+                <div class="language-chip">
+                  <div class="language-chip-top">
+                    <strong>{{ lang.display_name }}</strong>
+                    <code>{{ lang.file_extension }}</code>
+                  </div>
+                  <span class="language-chip-meta">
+                    {% if lang.tested_in_suite %}
+                    Included in test suite
+                    {% else %}
+                    Supported via registry
+                    {% endif %}
+                  </span>
+                </div>
+                {% endfor %}
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2>Core Modules</h2>
+            </div>
+            <div class="grid-three">
+              <div class="feature-tile">
+                <h3>1. Code Understanding</h3>
+                <p>Breaks down variables, functions, step-by-step execution, expected output, and assumptions without guessing unstated goals.</p>
+              </div>
+              <div class="feature-tile">
+                <h3>2. Thinking Assistant</h3>
+                <p>Models how an engineer decomposes the problem into inputs, outputs, subtasks, data structures, and edge cases before coding.</p>
+              </div>
+              <div class="feature-tile">
+                <h3>3. Intelligent Code Review</h3>
+                <p>Finds syntax, logic, runtime, naming, and edge-case risks with line references, or confirms cleanly if no errors are present.</p>
+              </div>
+              <div class="feature-tile">
+                <h3>4. Complexity Analyzer</h3>
+                <p>Reports best, average, and worst-case Big O time plus auxiliary and input space, separating theory from measured benchmarks.</p>
+              </div>
+              <div class="feature-tile">
+                <h3>5. Code Optimizer</h3>
+                <p>Proposes behavior-preserving improvements, explains trade-offs, and keeps original code intact when no optimization is warranted.</p>
+              </div>
+              <div class="feature-tile">
+                <h3>6. Learning Assistant</h3>
+                <p>Summarizes core concepts, common mistakes to avoid, follow-up study topics, and 2 to 3 practice questions with hints.</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2>Recent Analyses (Local Browser History)</h2>
+              <button type="button" id="clearHistoryBtn" class="btn btn-secondary btn-sm">Clear History</button>
+            </div>
+            <div id="recentHistoryContainer" class="history-list">
+              <p class="empty-state-text">No analyses recorded in this browser yet. Run your first analysis in the Code Analyzer.</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- 2. CODE ANALYZER VIEW -->
+        <section id="view-analyzer" class="view-section" aria-labelledby="analyzer-title">
+          <div class="section-heading">
+            <div>
+              <h1 id="analyzer-title">Code Analyzer</h1>
+              <p class="muted-copy">Paste your code, pick an analysis mode, and optionally state what the program is supposed to solve.</p>
+            </div>
+          </div>
+
+          <div class="card analyzer-card">
+            <div class="toolbar">
+              <div class="toolbar-group">
+                <label for="languageSelect" class="field-label">Language</label>
+                <select id="languageSelect" class="select-input">
+                  {% for lang in languages %}
+                  <option value="{{ lang.key }}">{{ lang.display_name }}</option>
+                  {% endfor %}
+                  <option value="auto">Auto-detect</option>
+                </select>
+              </div>
+
+              <div class="toolbar-group">
+                <span class="field-label">Analysis Mode</span>
+                <div class="mode-switch" role="group" aria-label="Analysis mode">
+                  <button type="button" class="mode-btn active" data-mode="teacher">Teacher Mode</button>
+                  <button type="button" class="mode-btn" data-mode="direct">Direct Mode</button>
+                </div>
+              </div>
+
+              <div class="toolbar-group">
+                <label for="sampleSelect" class="field-label">Load Example</label>
+                <select id="sampleSelect" class="select-input">
+                  <option value="">Choose a sample...</option>
+                  <option value="python_two_sum">Python: Two Sum (Quadratic vs Hash Map)</option>
+                  <option value="python_buggy_avg">Python: Average with Logic/Zero Bug</option>
+                  <option value="java_palindrome">Java: String Reverse Check</option>
+                  <option value="cpp_recursion">C++: Recursive Fibonacci</option>
+                  <option value="js_duplicates">JavaScript: Find Duplicates</option>
+                </select>
+              </div>
+
+              <div class="toolbar-actions">
+                <button type="button" id="pasteCodeBtn" class="btn btn-secondary btn-sm">Paste Code</button>
+                <button type="button" id="clearCodeBtn" class="btn btn-secondary btn-sm">Clear Code</button>
+              </div>
+            </div>
+
+            <div class="problem-field-wrap">
+              <label for="problemInput" class="field-label">
+                Problem Statement or Intended Purpose <span class="optional-tag">(Optional, max {{ max_problem_length }} chars)</span>
+              </label>
+              <textarea
+                id="problemInput"
+                class="text-input"
+                rows="2"
+                maxlength="{{ max_problem_length }}"
+                placeholder="Example: Given an integer array and a target sum, return indices of two numbers that add up to target."
+              ></textarea>
+            </div>
+
+            <div class="editor-wrapper">
+              <div class="editor-header">
+                <span>Source Code Editor</span>
+                <span id="editorStats" class="editor-stats">1 line | 0 / {{ max_code_length }} chars</span>
+              </div>
+              <div class="editor-body">
+                <pre id="lineNumbers" class="line-numbers" aria-hidden="true">1</pre>
+                <textarea
+                  id="codeEditor"
+                  class="code-textarea"
+                  spellcheck="false"
+                  autocapitalize="off"
+                  autocomplete="off"
+                  autocorrect="off"
+                  placeholder="Paste or type your source code here..."
+                  aria-label="Source code editor"
+                ></textarea>
+              </div>
+            </div>
+
+            <div class="submit-bar">
+              <p class="security-note">
+                Static text analysis only. Submitted code is never executed on the server.
+              </p>
+              <button type="button" id="analyzeBtn" class="btn btn-primary">
+                <span id="analyzeBtnText">Analyze Code</span>
+              </button>
+            </div>
+
+            <div id="analyzerError" class="alert-banner alert-error hidden" role="alert"></div>
+
+            <div id="loadingIndicator" class="loading-box hidden" aria-live="polite">
+              <div class="spinner" aria-hidden="true"></div>
+              <div>
+                <strong>Analyzing code structure, edge cases, and complexity...</strong>
+                <p class="muted-copy">Contacting Gemini API and validating structured mentor output.</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- Unified Results Container -->
+          <div id="resultsSection" class="results-section hidden">
+            <div class="results-topbar card">
+              <div>
+                <p class="eyebrow" id="resultsModeEyebrow">Teacher Mode Analysis</p>
+                <h2 id="resultsTitle">Analysis Results</h2>
+              </div>
+              <div class="results-topbar-actions">
+                <button type="button" id="copyFullExplanationBtn" class="btn btn-secondary btn-sm">Copy Full Report</button>
+                <button type="button" id="switchModeReanalyzeBtn" class="btn btn-secondary btn-sm">Switch Mode</button>
+              </div>
+            </div>
+
+            <div class="result-tabs" id="resultTabs" role="tablist" aria-label="Analysis sections"></div>
+            <div id="resultCardsContainer" class="result-cards-stack"></div>
+          </div>
+        </section>
+
+        <!-- 3. CODE REVIEW DEDICATED VIEW -->
+        <section id="view-review" class="view-section" aria-labelledby="review-view-title">
+          <div class="section-heading">
+            <div>
+              <h1 id="review-view-title">Code Review</h1>
+              <p class="muted-copy">Line-by-line inspection for syntax bugs, logic errors, runtime risks, and code quality issues.</p>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" data-nav="analyzer">Open Code Analyzer</button>
+          </div>
+          <div id="dedicatedReviewContainer"></div>
+        </section>
+
+        <!-- 4. COMPLEXITY ANALYSIS DEDICATED VIEW -->
+        <section id="view-complexity" class="view-section" aria-labelledby="complexity-view-title">
+          <div class="section-heading">
+            <div>
+              <h1 id="complexity-view-title">Complexity Analysis</h1>
+              <p class="muted-copy">Theoretical Big O time and space breakdown, dominant operations, and bottleneck review.</p>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" data-nav="analyzer">Open Code Analyzer</button>
+          </div>
+          <div id="dedicatedComplexityContainer"></div>
+        </section>
+
+        <!-- 5. CODE OPTIMIZATION DEDICATED VIEW -->
+        <section id="view-optimization" class="view-section" aria-labelledby="optimization-view-title">
+          <div class="section-heading">
+            <div>
+              <h1 id="optimization-view-title">Code Optimization</h1>
+              <p class="muted-copy">Compare your original implementation against behavior-preserving improvements and trade-offs.</p>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" data-nav="analyzer">Open Code Analyzer</button>
+          </div>
+          <div id="dedicatedOptimizationContainer"></div>
+        </section>
+
+        <!-- 6. LEARNING CENTER DEDICATED VIEW -->
+        <section id="view-learning" class="view-section" aria-labelledby="learning-view-title">
+          <div class="section-heading">
+            <div>
+              <h1 id="learning-view-title">Learning Center</h1>
+              <p class="muted-copy">Key takeaways, common pitfalls, study topics, and practice questions tied to your code.</p>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" data-nav="analyzer">Open Code Analyzer</button>
+          </div>
+          <div id="dedicatedLearningContainer"></div>
+        </section>
+
+        <!-- 7. ABOUT VIEW -->
+        <section id="view-about" class="view-section" aria-labelledby="about-view-title">
+          <div class="section-heading">
+            <div>
+              <h1 id="about-view-title">About AI CodeMentor</h1>
+              <p class="muted-copy">Architecture, honest limitations, language support, and security boundaries.</p>
+            </div>
+          </div>
+
+          <div class="grid-two">
+            <div class="card">
+              <h2>Project Purpose</h2>
+              <p>
+                AI CodeMentor was built for the AI OpenBuild hackathon to help beginner programmers, DSA students, and
+                interview candidates move beyond copy-pasting fixes. Instead of jumping directly to final answers, Teacher Mode
+                models how an engineer breaks down inputs, tasks, data structures, and edge cases first.
+              </p>
+            </div>
+            <div class="card">
+              <h2>Technology Stack</h2>
+              <ul class="clean-list">
+                <li><strong>Backend:</strong> Python with Flask REST API and Pydantic schema validation.</li>
+                <li><strong>AI Model Integration:</strong> Official Google Gen AI Python SDK (<code>google-genai</code>) using structured JSON output.</li>
+                <li><strong>Frontend:</strong> Semantic HTML, dark-slate CSS, and modular vanilla JavaScript.</li>
+                <li><strong>Security:</strong> Static text analysis only; user code is never executed on the server.</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2>Honest Limitations</h2>
+            <ul class="clean-list">
+              <li>Complexity figures are theoretical Big O estimates, not measured runtime benchmarks.</li>
+              <li>Static analysis without compiling or executing code may miss project-wide dependencies outside the submitted snippet.</li>
+              <li>Automated test coverage explicitly tests Python, Java, and C++ payloads with mocked Gemini responses, plus validation and error handling paths. Live Gemini output quality depends on API connectivity and key configuration.</li>
+            </ul>
+            <div class="action-row">
+              <a href="{{ url_for('privacy_policy') }}" class="btn btn-secondary btn-sm">Read Privacy Policy</a>
+              <a href="{{ url_for('terms_conditions') }}" class="btn btn-secondary btn-sm">Read Terms &amp; Conditions</a>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <footer class="site-footer">
+        <div class="footer-inner">
+          <span>AI CodeMentor - Understand, Review, and Optimize Code</span>
+          <div class="footer-links">
+            <a href="{{ url_for('privacy_policy') }}">Privacy Policy</a>
+            <a href="{{ url_for('terms_conditions') }}">Terms and Conditions</a>
+          </div>
+        </div>
+      </footer>
+    </div>
+  </div>
+
+  <script>
+    window.APP_CONFIG = {
+      maxCodeLength: {{ max_code_length | tojson }},
+      maxProblemLength: {{ max_problem_length | tojson }},
+      apiKeyConfigured: {{ api_key_configured | tojson }}
+    };
+  </script>
+  <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body>
+</html>
