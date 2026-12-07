@@ -130,12 +130,13 @@ AI CodeMentor/
 |   |-- terms.html          # Terms and Conditions page (/terms)
 |   |-- 404.html            # Not Found error page
 |   `-- 500.html            # Server Error page
-|-- static/
-|   |-- favicon.svg         # SVG site favicon
-|   |-- css/
-|   |   `-- style.css       # Dark-slate UI styles
-|   `-- js/
-|       `-- app.js          # Line-numbered editor, API client, results renderer
+|-- public/
+|   `-- static/
+|       |-- favicon.svg     # SVG site favicon
+|       |-- css/
+|       |   `-- style.css   # Dark-slate UI styles
+|       `-- js/
+|           `-- app.js      # Line-numbered editor, API client, results renderer
 `-- tests/
     |-- __init__.py
     |-- conftest.py         # Isolates tests from local .env keys and data/codementor.db

@@ -457,11 +457,11 @@ def test_vercel_serverless_entrypoint_and_readonly_protection(monkeypatch, tmp_p
     from pathlib import Path
     import tempfile
     from config import get_default_database_path
-    import api.index as vercel_entry
+    import app as root_app_module
 
     default_path = Path(get_default_database_path())
     assert default_path.parent == Path(tempfile.gettempdir())
-    assert vercel_entry.app is not None
+    assert root_app_module.app is not None
 
     serverless_app = create_app({"TESTING": True, "GEMINI_API_KEY": ""})
     client = serverless_app.test_client()
@@ -475,6 +475,8 @@ def test_vercel_serverless_entrypoint_and_readonly_protection(monkeypatch, tmp_p
     assert client.get("/api/health").status_code == 200
     assert client.get("/api/history").status_code == 200
     assert client.get("/static/favicon.svg").status_code == 200
+    assert client.get("/static/css/style.css").status_code == 200
+    assert client.get("/static/js/app.js").status_code == 200
 
     res = client.post("/api/settings/api-key", json={"api_key": "some-key"})
     assert res.status_code == 403
