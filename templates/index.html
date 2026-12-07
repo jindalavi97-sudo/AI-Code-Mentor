@@ -133,9 +133,11 @@
             </span>
           </div>
           <p class="status-meta">Model: <code>{{ model_name }}</code></p>
+          {% if not is_serverless %}
           <button type="button" id="toggleApiKeyPanelBtn" class="btn btn-secondary btn-sm status-action-btn">
             {{ 'Update API Key' if api_key_configured else 'Connect API Key' }}
           </button>
+          {% endif %}
         </div>
 
         <div class="sidebar-legal">
@@ -148,6 +150,15 @@
     <!-- Main Content -->
     <div class="main-column">
       <main class="main-content">
+        {% if is_serverless and not api_key_configured %}
+        <div class="alert-banner alert-warning" role="status">
+          <div class="alert-title">Gemini API Key Not Configured</div>
+          <p>
+            Set <code>GEMINI_API_KEY</code> (and optional <code>GEMINI_FALLBACK_API_KEY</code>) in your Vercel Project
+            Environment Variables and redeploy to enable live AI analysis.
+          </p>
+        </div>
+        {% elif not is_serverless %}
         <div id="apiKeySetupPanel" class="card setup-card {{ 'hidden' if api_key_configured else '' }}" role="region" aria-label="Gemini API Key Setup">
           <div class="card-header">
             <div>
@@ -167,13 +178,14 @@
               id="apiKeyInput"
               class="text-input api-key-input"
               autocomplete="off"
-              placeholder="Paste your GEMINI_API_KEY (starts with AIza...)"
+              placeholder="Paste your GEMINI_API_KEY"
               aria-label="Google Gemini API Key"
             >
             <button type="button" id="saveApiKeyBtn" class="btn btn-primary">Save &amp; Verify Key</button>
           </div>
           <div id="apiKeySetupStatus" class="hidden"></div>
         </div>
+        {% endif %}
 
         <!-- 1. DASHBOARD VIEW -->
         <section id="view-dashboard" class="view-section active" aria-labelledby="dashboard-title">

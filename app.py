@@ -5,15 +5,25 @@ import logging
 from flask import Flask, jsonify, render_template, request
 
 from config import (
+    BASE_DIR,
     Config,
     ENV_FILE,
+    get_default_database_path,
     get_live_gemini_fallback_keys,
     get_live_gemini_settings,
+    is_serverless_runtime,
     is_valid_api_key_value,
     save_gemini_api_key_to_env,
 )
 from services.ai_service import AIServiceError, analyze_code_with_gemini, verify_gemini_api_key
-from services.database import clear_analyses, delete_analysis, init_db, list_analyses, save_analysis
+from services.database import (
+    clear_analyses,
+    delete_analysis,
+    init_db,
+    list_analyses,
+    resolve_writable_db_path,
+    save_analysis,
+)
 from services.languages import get_supported_languages_payload
 from services.validation import RequestValidationError, validate_analysis_request
 
@@ -22,12 +32,25 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(na
 
 def create_app(test_config: dict | None = None) -> Flask:
     """Create and configure the Flask application instance."""
-    app = Flask(__name__)
+    app = Flask(
+        __name__,
+        template_folder=str(BASE_DIR / "templates"),
+        static_folder=str(BASE_DIR / "static"),
+    )
     app.config.from_object(Config)
     if test_config:
         app.config.update(test_config)
 
-    db_path = app.config.get("DATABASE_PATH", Config.DATABASE_PATH)
+    raw_db_path = (
+        test_config.get("DATABASE_PATH")
+        if test_config and "DATABASE_PATH" in test_config
+        else (
+            app.config.get("DATABASE_PATH")
+            if app.config.get("TESTING")
+            else get_default_database_path()
+        )
+    )
+    db_path = resolve_writable_db_path(raw_db_path or get_default_database_path())
     init_db(db_path)
 
     def _resolve_gemini_settings() -> tuple[str, str]:
@@ -56,6 +79,7 @@ def create_app(test_config: dict | None = None) -> Flask:
             max_problem_length=app.config.get("MAX_PROBLEM_LENGTH", Config.MAX_PROBLEM_LENGTH),
             api_key_configured=api_key_configured,
             model_name=model_name,
+            is_serverless=is_serverless_runtime(),
         )
 
     @app.route("/privacy")
@@ -153,6 +177,17 @@ def create_app(test_config: dict | None = None) -> Flask:
     @app.route("/api/settings/api-key", methods=["POST"])
     def save_api_key():
         """Save and verify GEMINI_API_KEY in local .env for local development setups."""
+        if is_serverless_runtime():
+            return (
+                jsonify(
+                    {
+                        "error": "Saving API keys to .env is disabled on serverless deployments. Configure GEMINI_API_KEY in your hosting Environment Variables.",
+                        "error_code": "SERVERLESS_ENV_READONLY",
+                    }
+                ),
+                403,
+            )
+
         remote_addr = (request.remote_addr or "").strip()
         is_local = remote_addr in ("127.0.0.1", "::1", "::ffff:127.0.0.1", "")
         if not app.config.get("TESTING") and not is_local:

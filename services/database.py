@@ -2,11 +2,26 @@
 
 import json
 import sqlite3
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 DEFAULT_DB_PATH = Path(__file__).resolve().parent.parent / "data" / "codementor.db"
+
+
+def resolve_writable_db_path(db_path: Path | str = DEFAULT_DB_PATH) -> Path:
+    """Ensure the SQLite path is writable, falling back to /tmp if read-only."""
+    candidate = Path(db_path)
+    try:
+        candidate.parent.mkdir(parents=True, exist_ok=True)
+        with sqlite3.connect(str(candidate), timeout=10.0) as conn:
+            conn.execute("SELECT 1")
+        return candidate
+    except (OSError, sqlite3.OperationalError):
+        fallback = Path(tempfile.gettempdir()) / "codementor.db"
+        fallback.parent.mkdir(parents=True, exist_ok=True)
+        return fallback
 
 
 def _connect(db_path: Path | str) -> sqlite3.Connection:

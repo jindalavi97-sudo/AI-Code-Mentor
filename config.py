@@ -1,6 +1,7 @@
 """Application configuration for AI CodeMentor."""
 
 import os
+import tempfile
 from pathlib import Path
 from dotenv import dotenv_values, load_dotenv
 
@@ -72,6 +73,25 @@ def save_gemini_api_key_to_env(api_key: str, env_path: Path = ENV_FILE) -> None:
     env_path.write_text("\n".join(updated_lines) + "\n", encoding="utf-8")
 
 
+def is_serverless_runtime() -> bool:
+    """Return True when running inside a serverless environment such as Vercel."""
+    return bool(
+        os.environ.get("VERCEL")
+        or os.environ.get("VERCEL_ENV")
+        or os.environ.get("AWS_LAMBDA_FUNCTION_NAME")
+    )
+
+
+def get_default_database_path() -> str:
+    """Return project data/codementor.db locally and /tmp/codementor.db on serverless."""
+    explicit = os.environ.get("DATABASE_PATH", "").strip()
+    if explicit:
+        return explicit
+    if is_serverless_runtime():
+        return str(Path(tempfile.gettempdir()) / "codementor.db")
+    return str(BASE_DIR / "data" / "codementor.db")
+
+
 class Config:
     """Central configuration loaded from environment variables."""
 
@@ -83,5 +103,5 @@ class Config:
     PORT = int(os.environ.get("PORT", "5000"))
     MAX_CODE_LENGTH = int(os.environ.get("MAX_CODE_LENGTH", "20000"))
     MAX_PROBLEM_LENGTH = int(os.environ.get("MAX_PROBLEM_LENGTH", "3000"))
-    DATABASE_PATH = os.environ.get("DATABASE_PATH", str(BASE_DIR / "data" / "codementor.db")).strip()
+    DATABASE_PATH = get_default_database_path()
     SUPPORTED_MODES = ("teacher", "direct")

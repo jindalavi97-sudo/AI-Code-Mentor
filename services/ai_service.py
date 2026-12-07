@@ -10,7 +10,7 @@ from google.genai import errors as genai_errors
 from google.genai import types
 from pydantic import ValidationError
 
-from config import Config, is_valid_api_key_value
+from config import Config, is_serverless_runtime, is_valid_api_key_value
 from prompts.direct_mode import build_direct_prompt
 from prompts.schemas import AnalysisResponse
 from prompts.teacher_mode import build_teacher_prompt
@@ -98,8 +98,13 @@ def analyze_code_with_gemini(
             candidate_keys.append(cleaned)
 
     if not candidate_keys:
+        missing_msg = (
+            "GEMINI_API_KEY is not configured. Add GEMINI_API_KEY in your Vercel Project Environment Variables and redeploy."
+            if is_serverless_runtime()
+            else "GEMINI_API_KEY is not configured. Open the .env file in the project root, set GEMINI_API_KEY to your Google Gemini API key, and submit again."
+        )
         raise AIServiceError(
-            "GEMINI_API_KEY is not configured. Open the .env file in the project root, set GEMINI_API_KEY to your Google Gemini API key, and submit again.",
+            missing_msg,
             error_code="MISSING_API_KEY",
             status_code=503,
         )

@@ -450,3 +450,50 @@ def test_transient_503_retries_and_succeeds():
     )
     assert res.status_code == 200
     assert attempts["count"] == 2
+
+
+def test_vercel_serverless_entrypoint_and_readonly_protection(monkeypatch, tmp_path):
+    monkeypatch.setenv("VERCEL", "1")
+    from pathlib import Path
+    import tempfile
+    from config import get_default_database_path
+    import api.index as vercel_entry
+
+    default_path = Path(get_default_database_path())
+    assert default_path.parent == Path(tempfile.gettempdir())
+    assert vercel_entry.app is not None
+
+    serverless_app = create_app({"TESTING": True, "GEMINI_API_KEY": ""})
+    client = serverless_app.test_client()
+
+    home = client.get("/")
+    assert home.status_code == 200
+    assert "Vercel Project" in home.get_data(as_text=True)
+
+    assert client.get("/privacy").status_code == 200
+    assert client.get("/terms").status_code == 200
+    assert client.get("/api/health").status_code == 200
+    assert client.get("/api/history").status_code == 200
+    assert client.get("/static/favicon.svg").status_code == 200
+
+    res = client.post("/api/settings/api-key", json={"api_key": "some-key"})
+    assert res.status_code == 403
+    assert res.get_json()["error_code"] == "SERVERLESS_ENV_READONLY"
+
+
+def test_resolve_writable_db_path_falls_back_on_readonly_error(monkeypatch, tmp_path):
+    from pathlib import Path
+    import tempfile
+    from services.database import resolve_writable_db_path
+
+    readonly_target = tmp_path / "readonly_dir" / "codementor.db"
+    original_mkdir = Path.mkdir
+
+    def fake_mkdir(self, mode=0o777, parents=False, exist_ok=False):
+        if "readonly_dir" in str(self):
+            raise OSError(30, "Read-only file system")
+        return original_mkdir(self, mode=mode, parents=parents, exist_ok=exist_ok)
+
+    monkeypatch.setattr(Path, "mkdir", fake_mkdir)
+    resolved = resolve_writable_db_path(readonly_target)
+    assert resolved.parent == Path(tempfile.gettempdir())
