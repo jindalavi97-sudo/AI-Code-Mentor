@@ -1,10 +1,16 @@
 (function () {
   "use strict";
 
+  const PRIVATE_HISTORY_KEY = "ai_codementor_private_history_v1";
+  const MAX_PRIVATE_HISTORY = 8;
+
   const APP_CONFIG = window.APP_CONFIG || {
     maxCodeLength: 20000,
     maxProblemLength: 3000,
-    apiKeyConfigured: false
+    maxFollowupLength: 1000,
+    apiKeyConfigured: false,
+    isServerless: false,
+    sharedServerHistoryEnabled: true
   };
 
   const SAMPLE_SNIPPETS = {
@@ -102,7 +108,10 @@
     lastSubmittedLanguage: "python",
     lastProblemStatement: "",
     lastAnalysis: null,
-    isLoading: false
+    isLoading: false,
+    followupHistory: [],
+    isFollowupLoading: false,
+    walkthroughStepIdx: 0
   };
 
   // DOM Elements
@@ -111,6 +120,7 @@
   const sidebarToggleBtn = document.getElementById("sidebarToggleBtn");
   const navButtons = document.querySelectorAll("[data-nav]");
   const viewSections = document.querySelectorAll(".view-section");
+  const workflowSteps = document.querySelectorAll("[data-workflow-tab]");
 
   const languageSelect = document.getElementById("languageSelect");
   const sampleSelect = document.getElementById("sampleSelect");
@@ -119,6 +129,9 @@
   const codeEditor = document.getElementById("codeEditor");
   const lineNumbers = document.getElementById("lineNumbers");
   const editorStats = document.getElementById("editorStats");
+  const editorThemeSelect = document.getElementById("editorThemeSelect");
+  const findReplaceBtn = document.getElementById("findReplaceBtn");
+  const inlineReviewLegend = document.getElementById("inlineReviewLegend");
 
   const pasteCodeBtn = document.getElementById("pasteCodeBtn");
   const clearCodeBtn = document.getElementById("clearCodeBtn");
@@ -151,6 +164,14 @@
   const apiKeySetupStatus = document.getElementById("apiKeySetupStatus");
   const sidebarStatusDot = document.getElementById("sidebarStatusDot");
   const sidebarStatusLabel = document.getElementById("sidebarStatusLabel");
+
+  const followupMessages = document.getElementById("followupMessages");
+  const followupError = document.getElementById("followupError");
+  const followupInput = document.getElementById("followupInput");
+  const askFollowupBtn = document.getElementById("askFollowupBtn");
+  const askFollowupBtnText = document.getElementById("askFollowupBtnText");
+  const resetFollowupBtn = document.getElementById("resetFollowupBtn");
+  const followupPromptChips = document.querySelectorAll(".followup-chip");
 
   function escapeHtml(value) {
     if (value === null || value === undefined) {
@@ -227,36 +248,116 @@
     `;
   }
 
-  function attachCopyHandlers(container, codeLookup) {
-    const buttons = container.querySelectorAll(".copy-code-btn");
-    buttons.forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const key = btn.getAttribute("data-copy-id");
-        const text = codeLookup[key] || "";
-        copyTextToClipboard(text, btn);
-      });
-    });
+  // Editor Abstraction (CodeMirror 6 when available, synchronized textarea fallback)
+  function getEditorCode() {
+    if (window.CodeMentorEditor && window.CodeMentorEditor.isCodeMirror) {
+      return window.CodeMentorEditor.getValue();
+    }
+    return codeEditor.value || "";
+  }
 
-    const sectionCopyButtons = container.querySelectorAll(".copy-section-btn");
-    sectionCopyButtons.forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const card = btn.closest(".card");
-        if (card) {
-          copyTextToClipboard(card.innerText, btn);
-        }
-      });
-    });
+  function setEditorCode(text) {
+    const next = text || "";
+    if (window.CodeMentorEditor && window.CodeMentorEditor.isCodeMirror) {
+      window.CodeMentorEditor.setValue(next);
+    } else {
+      codeEditor.value = next;
+    }
+    updateEditorStatsAndLineNumbers();
+  }
 
-    const toggleButtons = container.querySelectorAll(".practice-toggle-btn");
-    toggleButtons.forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const targetId = btn.getAttribute("data-target");
-        const panel = document.getElementById(targetId);
-        if (panel) {
-          panel.classList.toggle("hidden");
+  function syncEditorLanguage(langKey) {
+    if (window.CodeMentorEditor && window.CodeMentorEditor.isCodeMirror) {
+      window.CodeMentorEditor.setLanguage(langKey);
+    }
+  }
+
+  function jumpToEditorLine(lineNumber) {
+    if (!Number.isInteger(lineNumber) || lineNumber < 1) {
+      return;
+    }
+    navigateTo("analyzer");
+    if (window.CodeMentorEditor && window.CodeMentorEditor.isCodeMirror) {
+      window.CodeMentorEditor.scrollToLine(lineNumber);
+      return;
+    }
+    const lines = (codeEditor.value || "").split("\n");
+    if (lineNumber > lines.length) return;
+    let offset = 0;
+    for (let i = 0; i < lineNumber - 1; i++) {
+      offset += lines[i].length + 1;
+    }
+    codeEditor.focus();
+    codeEditor.setSelectionRange(offset, offset + lines[lineNumber - 1].length);
+  }
+
+  // Strictly parse verified line numbers; returns [] for uncertain/out-of-range lines.
+  function parseVerifiedLineNumbers(lineRef, totalLines) {
+    if (!lineRef || typeof lineRef !== "string") {
+      return [];
+    }
+    const trimmed = lineRef.trim();
+    if (/not\s+reliably\s+pinpointed|unknown|general|n\/a/i.test(trimmed)) {
+      return [];
+    }
+    const rangeMatch = trimmed.match(/lines?\s*(\d+)\s*[-\u2013\u2014to]+\s*(\d+)/i);
+    if (rangeMatch) {
+      const start = Number(rangeMatch[1]);
+      const end = Number(rangeMatch[2]);
+      if (start >= 1 && end >= start && end <= totalLines && end - start <= 15) {
+        const list = [];
+        for (let l = start; l <= end; l++) {
+          list.push(l);
         }
+        return list;
+      }
+      return [];
+    }
+    const singleMatch = trimmed.match(/^(?:line\s*)?(\d+)$/i);
+    if (singleMatch) {
+      const num = Number(singleMatch[1]);
+      if (num >= 1 && num <= totalLines) {
+        return [num];
+      }
+    }
+    return [];
+  }
+
+  function mapIssueToMarkerSeverity(issue) {
+    const sev = String(issue.severity || "").toLowerCase();
+    const cat = String(issue.category || "").toLowerCase();
+    if (sev === "high" || cat.includes("syntax") || cat.includes("logical")) {
+      return "error";
+    }
+    if (sev === "medium" || cat.includes("runtime") || cat.includes("edge") || cat.includes("security")) {
+      return "warning";
+    }
+    return "info";
+  }
+
+  function applyInlineReviewMarkers(issues, codeText) {
+    const totalLines = (codeText || "").split("\n").length;
+    const markers = [];
+    if (Array.isArray(issues)) {
+      issues.forEach((issue) => {
+        const lines = parseVerifiedLineNumbers(issue.line_reference, totalLines);
+        const markerSev = mapIssueToMarkerSeverity(issue);
+        lines.forEach((lineNo) => {
+          markers.push({
+            line: lineNo,
+            severity: markerSev,
+            message: `${issue.title || "Issue"} (${issue.line_reference})`
+          });
+        });
       });
-    });
+    }
+
+    if (window.CodeMentorEditor && window.CodeMentorEditor.isCodeMirror) {
+      window.CodeMentorEditor.setMarkers(markers);
+    }
+    if (inlineReviewLegend) {
+      inlineReviewLegend.classList.toggle("hidden", markers.length === 0);
+    }
   }
 
   // Navigation
@@ -300,6 +401,19 @@
     });
   });
 
+  workflowSteps.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const tabId = btn.getAttribute("data-workflow-tab");
+      if (!tabId) return;
+      navigateTo("analyzer");
+      if (state.lastAnalysis) {
+        state.activeResultTab = tabId;
+        renderAnalysisResults();
+        resultsSection.scrollIntoView({ behavior: "auto", block: "start" });
+      }
+    });
+  });
+
   if (sidebarToggleBtn) {
     sidebarToggleBtn.addEventListener("click", () => {
       const isOpen = sidebar.classList.toggle("open");
@@ -312,9 +426,9 @@
     sidebarBackdrop.addEventListener("click", closeMobileSidebar);
   }
 
-  // Editor Behavior
+  // Editor Events
   function updateEditorStatsAndLineNumbers() {
-    const val = codeEditor.value || "";
+    const val = getEditorCode();
     const lineCount = val === "" ? 1 : val.split("\n").length;
     const nums = [];
     for (let i = 1; i <= lineCount; i++) {
@@ -338,16 +452,52 @@
       codeEditor.value = value.substring(0, start) + "    " + value.substring(end);
       codeEditor.selectionStart = codeEditor.selectionEnd = start + 4;
       updateEditorStatsAndLineNumbers();
+    } else if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+      event.preventDefault();
+      runAnalysis();
     }
+  });
+
+  window.addEventListener("cm-change", updateEditorStatsAndLineNumbers);
+  window.addEventListener("cm-submit", runAnalysis);
+  window.addEventListener("cm-ready", () => {
+    syncEditorLanguage(languageSelect.value);
+    if (state.lastAnalysis && state.lastAnalysis.code_review) {
+      applyInlineReviewMarkers(state.lastAnalysis.code_review.issues, getEditorCode());
+    }
+    updateEditorStatsAndLineNumbers();
+  });
+
+  if (editorThemeSelect) {
+    editorThemeSelect.addEventListener("change", () => {
+      if (window.CodeMentorEditor && window.CodeMentorEditor.isCodeMirror) {
+        window.CodeMentorEditor.setTheme(editorThemeSelect.value);
+      }
+    });
+  }
+
+  if (findReplaceBtn) {
+    findReplaceBtn.addEventListener("click", () => {
+      if (window.CodeMentorEditor && window.CodeMentorEditor.isCodeMirror) {
+        window.CodeMentorEditor.openSearch();
+      } else {
+        showError("Press Ctrl+F in your browser to search within the fallback editor.");
+      }
+    });
+  }
+
+  languageSelect.addEventListener("change", () => {
+    syncEditorLanguage(languageSelect.value);
   });
 
   function loadSample(key) {
     const sample = SAMPLE_SNIPPETS[key];
     if (!sample) return;
     languageSelect.value = sample.language;
+    syncEditorLanguage(sample.language);
     problemInput.value = sample.problem;
-    codeEditor.value = sample.code;
-    updateEditorStatsAndLineNumbers();
+    setEditorCode(sample.code);
+    applyInlineReviewMarkers([], sample.code);
     hideError();
   }
 
@@ -377,18 +527,18 @@
         showError("Your clipboard is empty.");
         return;
       }
-      codeEditor.value = text;
-      updateEditorStatsAndLineNumbers();
+      setEditorCode(text);
     } catch (_err) {
       showError("Clipboard access was denied by the browser. Use Ctrl+V inside the code editor.");
     }
   });
 
   clearCodeBtn.addEventListener("click", () => {
-    codeEditor.value = "";
+    setEditorCode("");
     problemInput.value = "";
     sampleSelect.value = "";
-    updateEditorStatsAndLineNumbers();
+    applyInlineReviewMarkers([], "");
+    resetFollowupConversation();
     hideError();
   });
 
@@ -438,7 +588,46 @@
     loadingIndicator.classList.toggle("hidden", !loading);
   }
 
-  // Card Builders for All 6 Features
+  // Card Builders
+  function attachCardHandlers(container, codeLookup) {
+    container.querySelectorAll(".copy-code-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const key = btn.getAttribute("data-copy-id");
+        copyTextToClipboard(codeLookup[key] || "", btn);
+      });
+    });
+
+    container.querySelectorAll(".copy-section-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const card = btn.closest(".card");
+        if (card) {
+          copyTextToClipboard(card.innerText, btn);
+        }
+      });
+    });
+
+    container.querySelectorAll(".practice-toggle-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const panel = document.getElementById(btn.getAttribute("data-target"));
+        if (panel) {
+          panel.classList.toggle("hidden");
+        }
+      });
+    });
+
+    container.querySelectorAll(".issue-jump-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const lineNo = Number(btn.getAttribute("data-line"));
+        if (Number.isInteger(lineNo) && lineNo >= 1) {
+          jumpToEditorLine(lineNo);
+        }
+      });
+    });
+
+    attachComplexityChartHandlers(container);
+    attachWalkthroughHandlers(container);
+  }
+
   function buildUnderstandProblemCard(thinking, stepLabel) {
     return `
       <div class="card">
@@ -560,6 +749,8 @@
       ? `<span class="badge badge-success">No Critical Issues Found</span>`
       : `<span class="badge badge-warning">${review.issues.length} Issue${review.issues.length === 1 ? "" : "s"} Identified</span>`;
 
+    const totalLines = (state.lastSubmittedCode || getEditorCode()).split("\n").length;
+
     let issuesHtml = "";
     if (isGood) {
       issuesHtml = `<div class="alert-banner alert-success">
@@ -570,18 +761,24 @@
       issuesHtml = `<p>${escapeHtml(review.summary)}</p>` + review.issues.map((issue, idx) => {
         const snippetId = `review_fix_${idx}_${Date.now()}`;
         codeLookup[snippetId] = issue.corrected_example || "";
+        const verifiedLines = parseVerifiedLineNumbers(issue.line_reference, totalLines);
+        const lineBadgeText = verifiedLines.length > 0 ? issue.line_reference : "General / Unpinpointed";
+        const jumpBtnHtml = verifiedLines.length > 0
+          ? `<button type="button" class="btn btn-secondary btn-sm issue-jump-btn" data-line="${verifiedLines[0]}">Jump to Line ${verifiedLines[0]}</button>`
+          : "";
         return `
-          <div class="issue-card">
+          <div class="issue-card ${verifiedLines.length > 0 ? "issue-card-clickable" : ""}">
             <div class="issue-head">
               <strong>${escapeHtml(issue.title)}</strong>
               <div class="issue-meta">
                 <span class="badge ${severityBadgeClass(issue.severity)}">${escapeHtml(issue.severity.toUpperCase())}</span>
                 <span class="badge badge-neutral">${escapeHtml(issue.category)}</span>
-                <span class="badge badge-neutral">${escapeHtml(issue.line_reference)}</span>
+                <span class="badge badge-neutral">${escapeHtml(lineBadgeText)}</span>
               </div>
             </div>
             <p><strong>Why it is a problem:</strong> ${escapeHtml(issue.why_it_is_a_problem)}</p>
             <p><strong>How to fix:</strong> ${escapeHtml(issue.how_to_fix)}</p>
+            ${jumpBtnHtml}
             ${issue.corrected_example ? buildCodeBlock("Corrected Approach", issue.corrected_example, snippetId) : ""}
           </div>
         `;
@@ -599,7 +796,69 @@
     `;
   }
 
+  function detectComplexityBucket(worstCaseText) {
+    const t = String(worstCaseText || "").toLowerCase().replace(/\s+/g, "");
+    if (t.includes("2^n") || t.includes("2**n") || t.includes("exponential")) return "O(2^n)";
+    if (t.includes("n^2") || t.includes("n**2") || t.includes("n*n") || t.includes("r*c") || t.includes("m*n")) return "O(n^2)";
+    if (t.includes("nlogn") || t.includes("n*logn")) return "O(n log n)";
+    if (t.includes("logn")) return "O(log n)";
+    if (t.includes("o(1)") || t.includes("constant")) return "O(1)";
+    if (t.includes("o(n)") || t.includes("linear")) return "O(n)";
+    return "";
+  }
+
+  function computeGrowthOps(n) {
+    const logVal = Math.max(1, Math.round(Math.log2(Math.max(2, n))));
+    const expVal = n <= 20 ? Math.pow(2, n) : Number.POSITIVE_INFINITY;
+    return [
+      { label: "O(1)", ops: 1 },
+      { label: "O(log n)", ops: logVal },
+      { label: "O(n)", ops: n },
+      { label: "O(n log n)", ops: n * logVal },
+      { label: "O(n^2)", ops: n * n },
+      { label: "O(2^n)", ops: expVal }
+    ];
+  }
+
+  function renderBigOBarsHtml(n, activeBucket) {
+    const rows = computeGrowthOps(n);
+    const maxLog = Math.log10(Math.max(10, n * n));
+    return rows.map((row) => {
+      const isActive = row.label === activeBucket;
+      const opsText = Number.isFinite(row.ops) ? row.ops.toLocaleString() + " ops" : "> 1,000,000 ops";
+      const pct = Number.isFinite(row.ops)
+        ? Math.max(4, Math.min(100, Math.round((Math.log10(Math.max(1, row.ops)) / maxLog) * 100)))
+        : 100;
+      return `
+        <div class="bigo-bar-row">
+          <span class="bigo-bar-label ${isActive ? "active-class" : ""}">${escapeHtml(row.label)}</span>
+          <div class="bigo-bar-track">
+            <div class="bigo-bar-fill ${isActive ? "active-class" : ""}" style="width: ${pct}%;"></div>
+          </div>
+          <span class="bigo-bar-ops">${escapeHtml(opsText)}</span>
+        </div>
+      `;
+    }).join("");
+  }
+
+  function attachComplexityChartHandlers(container) {
+    container.querySelectorAll(".bigo-n-slider").forEach((slider) => {
+      slider.addEventListener("input", () => {
+        const n = Number(slider.value) || 50;
+        const wrap = slider.closest(".bigo-chart-wrap");
+        if (!wrap) return;
+        const nLabel = wrap.querySelector(".bigo-n-value");
+        const barsEl = wrap.querySelector(".bigo-bars");
+        const activeBucket = wrap.getAttribute("data-active-bucket") || "";
+        if (nLabel) nLabel.textContent = String(n);
+        if (barsEl) barsEl.innerHTML = renderBigOBarsHtml(n, activeBucket);
+      });
+    });
+  }
+
   function buildComplexityCard(comp, stepLabel) {
+    const activeBucket = detectComplexityBucket(comp.worst_case_time);
+    const initialN = 50;
     return `
       <div class="card">
         <div class="card-header">
@@ -628,14 +887,101 @@
             <div class="metric-value">${escapeHtml(comp.input_space)}</div>
           </div>
         </div>
+
+        <div class="bigo-chart-wrap" data-active-bucket="${escapeHtml(activeBucket)}">
+          <div class="bigo-controls">
+            <div>
+              <strong>Interactive Big O Growth Comparison</strong>
+              <p class="muted-copy">Theoretical operation count comparison only (not measured execution runtime).${activeBucket ? ` Highlighted: ${escapeHtml(activeBucket)}` : ""}</p>
+            </div>
+            <label class="bigo-slider-wrap">
+              <span>Input size <code>n = <span class="bigo-n-value">${initialN}</span></code></span>
+              <input type="range" class="bigo-n-slider" min="10" max="500" step="10" value="${initialN}">
+            </label>
+          </div>
+          <div class="bigo-bars">
+            ${renderBigOBarsHtml(initialN, activeBucket)}
+          </div>
+        </div>
+
         <p>${escapeHtml(comp.explanation)}</p>
-        <h4>Potential Bottlenecks</h4>
+        <h4>Dominant Operations &amp; Bottlenecks</h4>
         ${formatList(comp.bottlenecks)}
         <p><strong>Theoretical vs. Measured Performance:</strong> ${escapeHtml(comp.theoretical_vs_measured_note)}</p>
         <h4>Complexity Assumptions</h4>
         ${formatList(comp.assumptions)}
       </div>
     `;
+  }
+
+  function buildVisualWalkthroughCard(walkthrough) {
+    if (!walkthrough || !Array.isArray(walkthrough.steps) || walkthrough.steps.length === 0) {
+      return "";
+    }
+    const total = walkthrough.steps.length;
+    const idx = Math.max(0, Math.min(state.walkthroughStepIdx, total - 1));
+    const step = walkthrough.steps[idx];
+    const totalLines = (state.lastSubmittedCode || getEditorCode()).split("\n").length;
+    const verifiedLines = parseVerifiedLineNumbers(step.line_reference, totalLines);
+    const jumpHtml = verifiedLines.length > 0
+      ? `<button type="button" class="btn btn-secondary btn-sm issue-jump-btn" data-line="${verifiedLines[0]}">Show Line ${verifiedLines[0]}</button>`
+      : "";
+
+    return `
+      <div class="card walkthrough-card">
+        <div class="card-header">
+          <div>
+            <h3>Visual Code Walkthrough: ${escapeHtml(walkthrough.suitable_pattern || "Conceptual Trace")}</h3>
+            <p class="muted-copy">Sample input: <code>${escapeHtml(walkthrough.sample_input)}</code></p>
+          </div>
+          <span class="badge badge-info">Conceptual Walkthrough (Not Actual Execution)</span>
+        </div>
+        <p class="muted-copy">${escapeHtml(walkthrough.disclaimer || "Conceptual walkthrough based on static code reading, not actual program execution.")}</p>
+        <div class="walkthrough-box">
+          <div class="walkthrough-controls">
+            <button type="button" class="btn btn-secondary btn-sm wt-prev-btn" ${idx === 0 ? "disabled" : ""}>Previous Step</button>
+            <button type="button" class="btn btn-secondary btn-sm wt-next-btn" ${idx >= total - 1 ? "disabled" : ""}>Next Step</button>
+            <button type="button" class="btn btn-secondary btn-sm wt-reset-btn">Reset</button>
+            ${jumpHtml}
+            <span class="walkthrough-step-counter">Step ${idx + 1} of ${total}</span>
+          </div>
+          <p><strong>Action (${escapeHtml(step.line_reference)}):</strong> ${escapeHtml(step.action)}</p>
+          <div class="walkthrough-vars"><strong>Variables State:</strong> ${escapeHtml(step.variables_state)}</div>
+        </div>
+      </div>
+    `;
+  }
+
+  function attachWalkthroughHandlers(container) {
+    const wt = state.lastAnalysis && state.lastAnalysis.visual_walkthrough;
+    if (!wt || !Array.isArray(wt.steps) || wt.steps.length === 0) return;
+
+    const prevBtn = container.querySelector(".wt-prev-btn");
+    const nextBtn = container.querySelector(".wt-next-btn");
+    const resetBtn = container.querySelector(".wt-reset-btn");
+
+    if (prevBtn) {
+      prevBtn.addEventListener("click", () => {
+        if (state.walkthroughStepIdx > 0) {
+          state.walkthroughStepIdx -= 1;
+          renderAnalysisResults();
+        }
+      });
+    }
+    if (nextBtn) {
+      nextBtn.addEventListener("click", () => {
+        if (state.walkthroughStepIdx < wt.steps.length - 1) {
+          state.walkthroughStepIdx += 1;
+          renderAnalysisResults();
+        }
+      });
+    }
+    if (resetBtn) {
+      resetBtn.addEventListener("click", () => {
+        state.walkthroughStepIdx = 0;
+        renderAnalysisResults();
+      });
+    }
   }
 
   function buildImprovementsCard(opt, stepLabel) {
@@ -743,7 +1089,7 @@
       { id: "review", label: "Code Review" },
       { id: "complexity", label: "Complexity Analysis" },
       { id: "optimization", label: "Optimized Code" },
-      { id: "learning", label: "Learning Suggestions" }
+      { id: "learning", label: "Learning & Walkthrough" }
     ];
 
     const directTabs = [
@@ -768,12 +1114,17 @@
         renderAnalysisResults();
       });
     });
+
+    workflowSteps.forEach((btn) => {
+      btn.classList.toggle("active", btn.getAttribute("data-workflow-tab") === state.activeResultTab);
+    });
   }
 
   function renderAnalysisResults() {
     const analysis = state.lastAnalysis;
     if (!analysis) {
       resultsSection.classList.add("hidden");
+      applyInlineReviewMarkers([], getEditorCode());
       renderDedicatedViews();
       return;
     }
@@ -785,6 +1136,7 @@
     switchModeReanalyzeBtn.textContent =
       activeMode === "teacher" ? "Re-analyze in Direct Mode" : "Re-analyze in Teacher Mode";
 
+    applyInlineReviewMarkers(analysis.code_review.issues, state.lastSubmittedCode);
     renderTabsForMode(activeMode);
 
     const codeLookup = {};
@@ -792,25 +1144,26 @@
 
     if (state.activeResultTab === "all") {
       if (activeMode === "teacher") {
-        // Strict Teacher Mode 8-step order
         blocks.push(buildUnderstandProblemCard(analysis.thinking_process, "Step 1"));
         blocks.push(buildThinkingApproachCard(analysis.thinking_process, "Step 2"));
         blocks.push(buildCodeUnderstandingCard(analysis.code_understanding, "Step 3", "Explain What the Submitted Code Does"));
+        blocks.push(buildVisualWalkthroughCard(analysis.visual_walkthrough));
         blocks.push(buildCodeReviewCard(analysis.code_review, "Step 4", "Identify Mistakes & Review Issues", codeLookup));
         blocks.push(buildComplexityCard(analysis.complexity_analysis, "Step 5"));
         blocks.push(buildImprovementsCard(analysis.optimization, "Step 6"));
         blocks.push(buildOptimizedCodeCard(analysis.optimization, state.lastSubmittedCode, "Step 7", codeLookup));
         blocks.push(buildLearningCard(analysis.learning_assistant, "Step 8"));
       } else {
-        // Strict Direct Mode 5-step order
         blocks.push(buildCodeUnderstandingCard(analysis.code_understanding, "1", "Code Summary"));
         blocks.push(buildCodeReviewCard(analysis.code_review, "2", "Detected Issues", codeLookup));
         blocks.push(buildComplexityCard(analysis.complexity_analysis, "3"));
         blocks.push(buildImprovementsCard(analysis.optimization, "4"));
         blocks.push(buildOptimizedCodeCard(analysis.optimization, state.lastSubmittedCode, "5", codeLookup));
+        blocks.push(buildVisualWalkthroughCard(analysis.visual_walkthrough));
       }
     } else if (state.activeResultTab === "understanding") {
       blocks.push(buildCodeUnderstandingCard(analysis.code_understanding, "", "Code Understanding"));
+      blocks.push(buildVisualWalkthroughCard(analysis.visual_walkthrough));
     } else if (state.activeResultTab === "thinking") {
       blocks.push(buildFullThinkingCard(analysis.thinking_process, ""));
       if (activeMode === "direct") {
@@ -824,11 +1177,12 @@
       blocks.push(buildImprovementsCard(analysis.optimization, ""));
       blocks.push(buildOptimizedCodeCard(analysis.optimization, state.lastSubmittedCode, "", codeLookup));
     } else if (state.activeResultTab === "learning") {
+      blocks.push(buildVisualWalkthroughCard(analysis.visual_walkthrough));
       blocks.push(buildLearningCard(analysis.learning_assistant, ""));
     }
 
     resultCardsContainer.innerHTML = blocks.join("");
-    attachCopyHandlers(resultCardsContainer, codeLookup);
+    attachCardHandlers(resultCardsContainer, codeLookup);
     renderDedicatedViews();
   }
 
@@ -872,41 +1226,83 @@
 
     const reviewLookup = {};
     dedicatedReviewContainer.innerHTML = buildCodeReviewCard(analysis.code_review, "", "Detailed Code Review", reviewLookup);
-    attachCopyHandlers(dedicatedReviewContainer, reviewLookup);
+    attachCardHandlers(dedicatedReviewContainer, reviewLookup);
 
     dedicatedComplexityContainer.innerHTML = buildComplexityCard(analysis.complexity_analysis, "");
-    attachCopyHandlers(dedicatedComplexityContainer, {});
+    attachCardHandlers(dedicatedComplexityContainer, {});
 
     const optLookup = {};
     dedicatedOptimizationContainer.innerHTML =
       buildImprovementsCard(analysis.optimization, "") +
       buildOptimizedCodeCard(analysis.optimization, state.lastSubmittedCode, "", optLookup);
-    attachCopyHandlers(dedicatedOptimizationContainer, optLookup);
+    attachCardHandlers(dedicatedOptimizationContainer, optLookup);
 
-    dedicatedLearningContainer.innerHTML = buildLearningCard(analysis.learning_assistant, "");
-    attachCopyHandlers(dedicatedLearningContainer, {});
+    dedicatedLearningContainer.innerHTML =
+      buildVisualWalkthroughCard(analysis.visual_walkthrough) +
+      buildLearningCard(analysis.learning_assistant, "");
+    attachCardHandlers(dedicatedLearningContainer, {});
   }
 
-  // SQLite Database History
+  // History Storage (Local SQLite when enabled locally; Private Browser localStorage on public Vercel)
+  function loadPrivateBrowserHistory() {
+    try {
+      const raw = localStorage.getItem(PRIVATE_HISTORY_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (_err) {
+      return [];
+    }
+  }
+
+  function savePrivateBrowserHistory(code, language, problemStatement, analysis) {
+    try {
+      const existing = loadPrivateBrowserHistory();
+      const entry = {
+        id: String(Date.now()),
+        created_at: new Date().toLocaleString(),
+        language: analysis.code_understanding.detected_language || language,
+        selected_language: language,
+        mode: analysis.mode,
+        problem_statement: problemStatement,
+        code: code,
+        summary: analysis.code_understanding.summary,
+        analysis: analysis
+      };
+      const updated = [entry].concat(existing).slice(0, MAX_PRIVATE_HISTORY);
+      localStorage.setItem(PRIVATE_HISTORY_KEY, JSON.stringify(updated));
+    } catch (_err) {
+      // Ignore storage quota issues
+    }
+  }
+
   async function loadAndRenderHistory() {
+    if (!APP_CONFIG.sharedServerHistoryEnabled) {
+      renderHistoryItems(loadPrivateBrowserHistory(), false);
+      return;
+    }
     try {
       const response = await fetch("/api/history");
       if (!response.ok) {
         throw new Error("Failed to fetch history");
       }
       const data = await response.json();
+      if (data.shared_server_history_enabled === false) {
+        renderHistoryItems(loadPrivateBrowserHistory(), false);
+        return;
+      }
       const items = Array.isArray(data.items) ? data.items : [];
-      renderHistoryItems(items);
+      renderHistoryItems(items, true);
     } catch (_err) {
       recentHistoryContainer.innerHTML =
-        "<p class=\"empty-state-text\">Unable to load saved analyses from the SQLite database.</p>";
+        "<p class=\"empty-state-text\">Unable to load saved analyses from the local database.</p>";
     }
   }
 
-  function renderHistoryItems(items) {
+  function renderHistoryItems(items, isServerBacked) {
     if (!Array.isArray(items) || items.length === 0) {
-      recentHistoryContainer.innerHTML =
-        "<p class=\"empty-state-text\">No analyses saved in the database yet. Run your first analysis in the Code Analyzer.</p>";
+      recentHistoryContainer.innerHTML = isServerBacked
+        ? "<p class=\"empty-state-text\">No analyses saved in your local database yet. Run your first analysis in the Code Analyzer.</p>"
+        : "<p class=\"empty-state-text\">No analyses saved in your browser yet. Run your first analysis in the Code Analyzer.</p>";
       return;
     }
 
@@ -919,7 +1315,7 @@
         </div>
         <div class="history-item-actions">
           <button type="button" class="btn btn-secondary btn-sm restore-history-btn" data-index="${idx}">Open</button>
-          <button type="button" class="btn btn-secondary btn-sm delete-history-btn" data-id="${escapeHtml(item.id)}">Delete</button>
+          <button type="button" class="btn btn-secondary btn-sm delete-history-btn" data-id="${escapeHtml(item.id)}" data-index="${idx}">Delete</button>
         </div>
       </div>
     `).join("");
@@ -929,16 +1325,19 @@
         const idx = Number(btn.getAttribute("data-index"));
         const entry = items[idx];
         if (!entry) return;
-        languageSelect.value = entry.selected_language || "python";
+        const selectedLang = entry.selected_language || "python";
+        languageSelect.value = selectedLang;
+        syncEditorLanguage(selectedLang);
         problemInput.value = entry.problem_statement || "";
-        codeEditor.value = entry.code || "";
+        setEditorCode(entry.code || "");
         setMode(entry.mode || "teacher");
-        updateEditorStatsAndLineNumbers();
         state.lastSubmittedCode = entry.code || "";
-        state.lastSubmittedLanguage = entry.selected_language || "python";
+        state.lastSubmittedLanguage = selectedLang;
         state.lastProblemStatement = entry.problem_statement || "";
         state.lastAnalysis = entry.analysis;
         state.activeResultTab = "all";
+        state.walkthroughStepIdx = 0;
+        resetFollowupConversation();
         renderAnalysisResults();
         navigateTo("analyzer");
       });
@@ -946,6 +1345,14 @@
 
     recentHistoryContainer.querySelectorAll(".delete-history-btn").forEach((btn) => {
       btn.addEventListener("click", async () => {
+        if (!isServerBacked) {
+          const idx = Number(btn.getAttribute("data-index"));
+          const current = loadPrivateBrowserHistory();
+          current.splice(idx, 1);
+          localStorage.setItem(PRIVATE_HISTORY_KEY, JSON.stringify(current));
+          renderHistoryItems(current, false);
+          return;
+        }
         const recordId = btn.getAttribute("data-id");
         if (!recordId) return;
         try {
@@ -961,6 +1368,15 @@
   }
 
   clearHistoryBtn.addEventListener("click", async () => {
+    if (!APP_CONFIG.sharedServerHistoryEnabled) {
+      try {
+        localStorage.removeItem(PRIVATE_HISTORY_KEY);
+      } catch (_err) {
+        // Ignore
+      }
+      renderHistoryItems([], false);
+      return;
+    }
     try {
       await fetch("/api/history", { method: "DELETE" });
     } catch (_err) {
@@ -969,7 +1385,7 @@
     await loadAndRenderHistory();
   });
 
-  // Gemini API Key Setup Panel
+  // Gemini API Key Setup Panel (Localhost Only)
   function showApiKeyStatus(message, isError) {
     if (!apiKeySetupStatus) return;
     apiKeySetupStatus.className = isError ? "alert-banner alert-error" : "alert-banner alert-success";
@@ -1034,10 +1450,138 @@
     });
   }
 
+  // Ask AI Follow-Up Mentor
+  function showFollowupError(msg) {
+    if (!followupError) return;
+    followupError.innerHTML = `<p>${escapeHtml(msg)}</p>`;
+    followupError.classList.remove("hidden");
+  }
+
+  function hideFollowupError() {
+    if (!followupError) return;
+    followupError.innerHTML = "";
+    followupError.classList.add("hidden");
+  }
+
+  function resetFollowupConversation() {
+    state.followupHistory = [];
+    if (followupMessages) {
+      followupMessages.innerHTML = "";
+    }
+    if (followupInput) {
+      followupInput.value = "";
+    }
+    hideFollowupError();
+  }
+
+  function renderFollowupMessages() {
+    if (!followupMessages) return;
+    followupMessages.innerHTML = state.followupHistory.map((turn) => `
+      <div class="followup-msg ${turn.role === "user" ? "followup-msg-user" : "followup-msg-mentor"}">
+        <div class="followup-msg-role">${turn.role === "user" ? "You" : "AI CodeMentor"}</div>
+        <p>${escapeHtml(turn.content)}</p>
+        ${turn.key_concept ? `<p class="muted-copy"><strong>Concept:</strong> ${escapeHtml(turn.key_concept)}</p>` : ""}
+      </div>
+    `).join("");
+  }
+
+  async function submitFollowupQuestion(customQuestion) {
+    if (state.isFollowupLoading) return;
+    hideFollowupError();
+    if (!state.lastAnalysis) {
+      showFollowupError("Analyze a code snippet first before asking follow-up questions.");
+      return;
+    }
+
+    const question = (customQuestion !== undefined ? customQuestion : (followupInput ? followupInput.value : "")).trim();
+    if (!question) {
+      showFollowupError("Please enter a question for the AI mentor.");
+      return;
+    }
+
+    state.isFollowupLoading = true;
+    if (askFollowupBtn) askFollowupBtn.disabled = true;
+    if (askFollowupBtnText) askFollowupBtnText.textContent = "Thinking...";
+
+    const summaryContext = [
+      "Language: " + state.lastAnalysis.code_understanding.detected_language,
+      "Summary: " + state.lastAnalysis.code_understanding.summary,
+      "Complexity: " + state.lastAnalysis.complexity_analysis.worst_case_time,
+      "Optimization: " + state.lastAnalysis.optimization.improved_complexity_summary
+    ].join(" | ");
+
+    try {
+      const response = await fetch("/api/followup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          question: question,
+          code: state.lastSubmittedCode || getEditorCode(),
+          language: state.lastSubmittedLanguage || languageSelect.value,
+          mode: state.mode,
+          analysis_summary: summaryContext,
+          history: state.followupHistory.map((t) => ({ role: t.role, content: t.content }))
+        })
+      });
+
+      const data = await response.json().catch(() => null);
+      if (!response.ok || !data || !data.followup) {
+        const msg = (data && data.error) ? data.error : `Request failed with status ${response.status}.`;
+        showFollowupError(msg);
+        return;
+      }
+
+      state.followupHistory.push({ role: "user", content: question });
+      state.followupHistory.push({
+        role: "mentor",
+        content: data.followup.answer,
+        key_concept: data.followup.key_concept || ""
+      });
+      if (followupInput) {
+        followupInput.value = "";
+      }
+      renderFollowupMessages();
+    } catch (_err) {
+      showFollowupError("Could not contact the server for follow-up mentoring.");
+    } finally {
+      state.isFollowupLoading = false;
+      if (askFollowupBtn) askFollowupBtn.disabled = false;
+      if (askFollowupBtnText) askFollowupBtnText.textContent = "Ask Mentor";
+    }
+  }
+
+  if (askFollowupBtn) {
+    askFollowupBtn.addEventListener("click", () => submitFollowupQuestion());
+  }
+
+  if (followupInput) {
+    followupInput.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        submitFollowupQuestion();
+      }
+    });
+  }
+
+  if (resetFollowupBtn) {
+    resetFollowupBtn.addEventListener("click", resetFollowupConversation);
+  }
+
+  followupPromptChips.forEach((chip) => {
+    chip.addEventListener("click", () => {
+      const q = chip.getAttribute("data-question");
+      if (q) {
+        if (followupInput) followupInput.value = q;
+        submitFollowupQuestion(q);
+      }
+    });
+  });
+
   // Submit Analysis
   async function runAnalysis() {
+    if (state.isLoading) return;
     hideError();
-    const code = codeEditor.value || "";
+    const code = getEditorCode();
     const language = languageSelect.value || "python";
     const problemStatement = problemInput.value || "";
 
@@ -1083,11 +1627,17 @@
       state.lastProblemStatement = problemStatement;
       state.lastAnalysis = data.analysis;
       state.activeResultTab = "all";
+      state.walkthroughStepIdx = 0;
+      resetFollowupConversation();
+
+      if (!APP_CONFIG.sharedServerHistoryEnabled) {
+        savePrivateBrowserHistory(code, language, problemStatement, data.analysis);
+      }
 
       renderAnalysisResults();
       loadAndRenderHistory();
     } catch (_err) {
-      showError("Could not reach the AI CodeMentor server. Make sure the Flask app is running locally.");
+      showError("Could not reach the AI CodeMentor server. Please check your connection and try again.");
     } finally {
       setLoading(false);
     }
@@ -1098,7 +1648,7 @@
   switchModeReanalyzeBtn.addEventListener("click", () => {
     const nextMode = state.mode === "teacher" ? "direct" : "teacher";
     setMode(nextMode);
-    if (codeEditor.value.trim()) {
+    if (getEditorCode().trim()) {
       runAnalysis();
     }
   });

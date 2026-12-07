@@ -6,6 +6,25 @@
   <title>AI CodeMentor | Code Understanding, Review, and Optimization</title>
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+  <script type="importmap">
+  {
+    "imports": {
+      "codemirror": "https://esm.sh/codemirror@6.0.1",
+      "@codemirror/view": "https://esm.sh/@codemirror/view@6.36.5",
+      "@codemirror/state": "https://esm.sh/@codemirror/state@6.5.2",
+      "@codemirror/language": "https://esm.sh/@codemirror/language@6.11.0",
+      "@codemirror/commands": "https://esm.sh/@codemirror/commands@6.8.0",
+      "@codemirror/search": "https://esm.sh/@codemirror/search@6.5.10",
+      "@codemirror/autocomplete": "https://esm.sh/@codemirror/autocomplete@6.18.6",
+      "@codemirror/lint": "https://esm.sh/@codemirror/lint@6.8.4",
+      "@codemirror/theme-one-dark": "https://esm.sh/@codemirror/theme-one-dark@6.1.2",
+      "@codemirror/lang-javascript": "https://esm.sh/@codemirror/lang-javascript@6.2.3",
+      "@codemirror/lang-python": "https://esm.sh/@codemirror/lang-python@6.1.7",
+      "@codemirror/lang-java": "https://esm.sh/@codemirror/lang-java@6.0.1",
+      "@codemirror/lang-cpp": "https://esm.sh/@codemirror/lang-cpp@6.0.2"
+    }
+  }
+  </script>
 </head>
 <body>
   <div class="app-shell">
@@ -297,11 +316,26 @@
 
           <div class="card">
             <div class="card-header">
-              <h2>Recent Analyses (Saved in SQLite Database)</h2>
+              <div>
+                <h2>
+                  {% if shared_server_history_enabled %}
+                  Recent Analyses (Local SQLite Database)
+                  {% else %}
+                  Recent Analyses (Private Browser-Local Storage)
+                  {% endif %}
+                </h2>
+                <p class="muted-copy">
+                  {% if shared_server_history_enabled %}
+                  Stored only in this local computer's SQLite database (<code>data/codementor.db</code>).
+                  {% else %}
+                  Stored privately in your own browser only. Shared server-side history is disabled on public deployments.
+                  {% endif %}
+                </p>
+              </div>
               <button type="button" id="clearHistoryBtn" class="btn btn-secondary btn-sm">Clear History</button>
             </div>
             <div id="recentHistoryContainer" class="history-list">
-              <p class="empty-state-text">No analyses saved in the database yet. Run your first analysis in the Code Analyzer.</p>
+              <p class="empty-state-text">No analyses saved yet. Run your first analysis in the Code Analyzer.</p>
             </div>
           </div>
         </section>
@@ -313,6 +347,20 @@
               <h1 id="analyzer-title">Code Analyzer</h1>
               <p class="muted-copy">Paste your code, pick an analysis mode, and optionally state what the program is supposed to solve.</p>
             </div>
+          </div>
+
+          <div class="workflow-bar" aria-label="Learning workflow">
+            <button type="button" class="workflow-step" data-workflow-tab="understanding">1. Understand</button>
+            <span class="workflow-arrow" aria-hidden="true">-&gt;</span>
+            <button type="button" class="workflow-step" data-workflow-tab="thinking">2. Think</button>
+            <span class="workflow-arrow" aria-hidden="true">-&gt;</span>
+            <button type="button" class="workflow-step" data-workflow-tab="review">3. Review</button>
+            <span class="workflow-arrow" aria-hidden="true">-&gt;</span>
+            <button type="button" class="workflow-step" data-workflow-tab="complexity">4. Analyze Complexity</button>
+            <span class="workflow-arrow" aria-hidden="true">-&gt;</span>
+            <button type="button" class="workflow-step" data-workflow-tab="optimization">5. Optimize</button>
+            <span class="workflow-arrow" aria-hidden="true">-&gt;</span>
+            <button type="button" class="workflow-step" data-workflow-tab="learning">6. Practice</button>
           </div>
 
           <div class="card analyzer-card">
@@ -368,10 +416,22 @@
 
             <div class="editor-wrapper">
               <div class="editor-header">
-                <span>Source Code Editor</span>
-                <span id="editorStats" class="editor-stats">1 line | 0 / {{ max_code_length }} chars</span>
+                <div class="editor-header-left">
+                  <span>Source Code Editor</span>
+                  <span class="badge badge-neutral">Ctrl+Enter to Analyze</span>
+                </div>
+                <div class="editor-header-controls">
+                  <label for="editorThemeSelect" class="sr-only">Editor Theme</label>
+                  <select id="editorThemeSelect" class="select-input select-sm" aria-label="Editor theme">
+                    <option value="slate">Slate Dark</option>
+                    <option value="onedark">One Dark</option>
+                  </select>
+                  <button type="button" id="findReplaceBtn" class="btn btn-secondary btn-sm">Find / Replace</button>
+                  <span id="editorStats" class="editor-stats">1 line | 0 / {{ max_code_length }} chars</span>
+                </div>
               </div>
-              <div class="editor-body">
+              <div id="cmEditorHost" class="cm-editor-host hidden"></div>
+              <div id="fallbackEditorContainer" class="editor-body">
                 <pre id="lineNumbers" class="line-numbers" aria-hidden="true">1</pre>
                 <textarea
                   id="codeEditor"
@@ -383,6 +443,12 @@
                   placeholder="Paste or type your source code here..."
                   aria-label="Source code editor"
                 ></textarea>
+              </div>
+              <div id="inlineReviewLegend" class="editor-legend hidden">
+                <span class="legend-item"><span class="legend-dot dot-err"></span>Error</span>
+                <span class="legend-item"><span class="legend-dot dot-warn-marker"></span>Warning</span>
+                <span class="legend-item"><span class="legend-dot dot-info-marker"></span>Suggestion</span>
+                <span class="muted-copy">Click any issue card below to jump directly to its verified line.</span>
               </div>
             </div>
 
@@ -421,6 +487,43 @@
 
             <div class="result-tabs" id="resultTabs" role="tablist" aria-label="Analysis sections"></div>
             <div id="resultCardsContainer" class="result-cards-stack"></div>
+
+            <!-- Interactive Ask AI Mentor Follow-up -->
+            <div id="followupSection" class="card followup-card">
+              <div class="card-header">
+                <div>
+                  <p class="eyebrow">Interactive Follow-Up Mentor</p>
+                  <h3>Ask AI About This Code</h3>
+                </div>
+                <button type="button" id="resetFollowupBtn" class="btn btn-secondary btn-sm">Clear Chat</button>
+              </div>
+              <p class="muted-copy">
+                Ask why an approach works, request a simpler explanation, or ask for a hint without revealing the solution.
+                Conversation stays in your current browser tab only.
+              </p>
+              <div class="followup-prompts">
+                <button type="button" class="btn btn-secondary btn-sm followup-chip" data-question="Why did you recommend this algorithm or data structure?">Why this approach?</button>
+                <button type="button" class="btn btn-secondary btn-sm followup-chip" data-question="Explain the main loop or recursion step by step in simple words.">Explain this loop</button>
+                <button type="button" class="btn btn-secondary btn-sm followup-chip" data-question="Why does this code have its stated Big O time and space complexity?">Why this Big O?</button>
+                <button type="button" class="btn btn-secondary btn-sm followup-chip" data-question="Can you suggest a simpler beginner-friendly approach?">Simpler approach?</button>
+                <button type="button" class="btn btn-secondary btn-sm followup-chip" data-question="Give me a small hint on how to improve this without revealing the full solution.">Hint without solution</button>
+              </div>
+              <div id="followupMessages" class="followup-messages" aria-live="polite"></div>
+              <div id="followupError" class="alert-banner alert-error hidden" role="alert"></div>
+              <div class="followup-input-row">
+                <input
+                  type="text"
+                  id="followupInput"
+                  class="text-input"
+                  maxlength="{{ max_followup_length }}"
+                  placeholder="Ask a follow-up question about your code..."
+                  aria-label="Follow-up question for AI mentor"
+                >
+                <button type="button" id="askFollowupBtn" class="btn btn-primary">
+                  <span id="askFollowupBtnText">Ask Mentor</span>
+                </button>
+              </div>
+            </div>
           </div>
         </section>
 
@@ -603,9 +706,13 @@
     window.APP_CONFIG = {
       maxCodeLength: {{ max_code_length | tojson }},
       maxProblemLength: {{ max_problem_length | tojson }},
-      apiKeyConfigured: {{ api_key_configured | tojson }}
+      maxFollowupLength: {{ max_followup_length | tojson }},
+      apiKeyConfigured: {{ api_key_configured | tojson }},
+      isServerless: {{ is_serverless | tojson }},
+      sharedServerHistoryEnabled: {{ shared_server_history_enabled | tojson }}
     };
   </script>
+  <script type="module" src="{{ url_for('static', filename='js/editor.js') }}"></script>
   <script src="{{ url_for('static', filename='js/app.js') }}"></script>
 </body>
 </html>

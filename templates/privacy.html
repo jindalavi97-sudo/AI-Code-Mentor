@@ -44,36 +44,39 @@
           problem description are sent to the Flask backend solely to generate your requested analysis.
         </p>
         <ul class="clean-list">
-          <li>Submitted analyses are stored locally in this server's SQLite database (<code>data/codementor.db</code>) so you can revisit recent sessions on the Dashboard, and you can delete individual records or clear all history at any time.</li>
-          <li>The backend does not execute, compile, or run user-submitted source code.</li>
-          <li>Your code is forwarded over HTTPS to the Google Gemini API using your configured server-side API key.</li>
+          <li><strong>Public Serverless Deployments (Vercel):</strong> Shared server-side database history is disabled. Your submitted code and analysis are processed transiently and never stored in a shared server database or exposed to other visitors. Optional history is stored privately in your own browser's <code>localStorage</code>.</li>
+          <li><strong>Local Single-User Runs:</strong> When running locally on your own machine, analyses are saved in your local SQLite file (<code>data/codementor.db</code>) and can be deleted individually or cleared anytime from the Dashboard.</li>
+          <li>The backend never executes, compiles, or runs user-submitted source code.</li>
+          <li>Your code is forwarded over HTTPS to the Google Gemini API using the server-side API key.</li>
         </ul>
       </section>
 
       <section class="legal-section">
         <h2>3. Third-Party AI Processing</h2>
         <p>
-          Analysis requests are processed by the Google Gemini API. Data sent to the Gemini API is governed by Google's
+          Analysis and follow-up mentor requests are processed by the Google Gemini API. Data sent to the Gemini API is governed by Google's
           API terms and privacy practices for your API project configuration. Do not submit passwords, API keys, private
           tokens, proprietary company secrets, or sensitive personal data in code snippets.
         </p>
       </section>
 
       <section class="legal-section">
-        <h2>4. Local Database Storage &amp; Deletion</h2>
+        <h2>4. History Storage &amp; User Control</h2>
         <p>
-          To display your "Recent Analyses" list on the Dashboard across page reloads, AI CodeMentor stores recent code
-          submissions and analysis results in a local SQLite database file (<code>data/codementor.db</code>) on the host
-          running the server. You can remove individual items or wipe the entire history table at any time using the
-          Delete and Clear History controls on the Dashboard.
+          On public deployments, your "Recent Analyses" list lives exclusively in your web browser's <code>localStorage</code>
+          and is never shared with other visitors. When running locally on localhost, records are stored in local SQLite
+          (<code>data/codementor.db</code>). In both environments, you can delete individual entries or wipe history at any time
+          using the Delete and Clear History controls on the Dashboard.
         </p>
       </section>
 
       <section class="legal-section">
-        <h2>5. Server Logs and Security</h2>
+        <h2>5. Rate Limiting, Logs and Security</h2>
         <p>
-          Server logs record basic operational events (such as HTTP status codes and error categories) for reliability.
-          API keys and full source code submissions are intentionally excluded from error responses and application logs.
+          To protect AI service availability, requests are rate-limited per client IP using a one-way cryptographic hash (SHA-256)
+          rather than storing raw IP addresses or submitted source code in logs or rate-limit counters. Server logs record only
+          operational events such as HTTP status codes, language selection, and error categories. API keys and source code contents
+          are excluded from error responses and logs.
         </p>
       </section>
     </article>

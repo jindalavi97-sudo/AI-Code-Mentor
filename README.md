@@ -50,9 +50,10 @@ AI CodeMentor models the workflow of a human programming mentor: clarify what th
    - Preserves intended behavior and avoids unnecessary rewrites when the original implementation is already appropriate.
 6. **Learning Assistant**
    - Summarizes key takeaways, core concepts, common mistakes to avoid, suggested further study topics, and 2 to 3 practice questions with toggleable hints and guided answers.
-7. **Full Workspace, Built-in Guide & Legal Pages**
-   - Dark-slate developer workspace featuring **Dashboard**, **Code Analyzer** (line-numbered editor, Tab indentation, Paste/Clear controls, 5 built-in sample snippets), **Code Review**, **Complexity Analysis**, **Code Optimization**, **Learning Center**, **How to Use**, and **About**, plus dedicated **Privacy Policy** (`/privacy`) and **Terms and Conditions** (`/terms`) pages.
-   - Local SQLite persistence (`data/codementor.db`) for revisiting, deleting, or clearing past analyses.
+7. **Interactive CodeMirror 6 Editor, Visual Walkthrough & Ask AI Follow-Up**
+   - Dark-slate developer workspace featuring **CodeMirror 6** (syntax highlighting for Python, Java, C, C++, and JavaScript, auto-indentation, bracket matching, theme switcher, Find/Replace, and inline red/yellow/blue issue markers that jump directly to verified lines) with automatic fallback to a line-numbered textarea if external modules are unavailable.
+   - Interactive **Big O Complexity Chart**, step-by-step **Conceptual Visual Code Walkthrough**, and an **Ask AI About This Code** follow-up mentor chat.
+   - Public Vercel deployments disable shared server-side SQLite history and keep saved analyses strictly private in the visitor's own browser (`localStorage`), whereas local desktop instances save analyses to local SQLite (`data/codementor.db`).
 
 ---
 
@@ -97,7 +98,7 @@ flowchart LR
     UI["Browser UI (index.html / app.js)"] -->|"POST /api/analyze"| API["Flask API (app.py)"]
     API --> VAL["Input Validation (validation.py)"]
     VAL --> PROMPT["Prompt Builder (teacher_mode.py / direct_mode.py)"]
-    PROMPT -->|"google-genai JSON Schema"| LLM["Gemini API (gemini-3.5-flash-lite)"]
+    PROMPT -->|"google-genai JSON Schema"| LLM["Gemini API (gemini-3.6-flash)"]
     LLM --> SCHEMA["Pydantic Verification (schemas.py)"]
     SCHEMA --> DB["SQLite Storage (database.py)"]
     DB --> UI
@@ -115,15 +116,17 @@ AI CodeMentor/
 |-- README.md               # Project documentation
 |-- prompts/
 |   |-- __init__.py
-|   |-- direct_mode.py      # Direct Mode prompt template + line numbering
-|   |-- schemas.py          # Pydantic AnalysisResponse schema
-|   `-- teacher_mode.py     # Teacher Mode prompt template + line numbering
+|   |-- direct_mode.py      # Direct Mode prompt template + untrusted input framing
+|   |-- followup_mode.py    # Grounded follow-up mentor prompt template
+|   |-- schemas.py          # Pydantic AnalysisResponse & FollowupResponse schemas
+|   `-- teacher_mode.py     # Teacher Mode prompt template + untrusted input framing
 |-- services/
 |   |-- __init__.py
-|   |-- ai_service.py       # Gemini API client, retry & fallback logic, schema checks
-|   |-- database.py         # SQLite persistence (data/codementor.db)
+|   |-- ai_service.py       # Gemini API client, time-budgeted retry & fallback logic
+|   |-- database.py         # Local SQLite persistence (disabled on public Vercel)
 |   |-- languages.py        # Extensible language registry & auto-detect heuristic
-|   `-- validation.py       # Request validation (empty, length, mode, language)
+|   |-- rate_limiter.py     # Per-IP cooldown, per-minute, and daily quota protection
+|   `-- validation.py       # Request validation + prompt-injection delimiter escaping
 |-- templates/
 |   |-- index.html          # Main 8-section workspace template
 |   |-- privacy.html        # Privacy Policy page (/privacy)
@@ -136,12 +139,13 @@ AI CodeMentor/
 |       |-- css/
 |       |   `-- style.css   # Dark-slate UI styles
 |       `-- js/
-|           `-- app.js      # Line-numbered editor, API client, results renderer
+|           |-- editor.js   # CodeMirror 6 integration & verified inline review markers
+|           `-- app.js      # Workspace controller, API client, charts, and followup chat
 `-- tests/
     |-- __init__.py
     |-- conftest.py         # Isolates tests from local .env keys and data/codementor.db
     |-- test_analysis.py    # Language, complexity, recursion, and prompt-integrity tests
-    `-- test_app.py         # Route, validation, SQLite, API key setup, and retry tests
+    `-- test_app.py         # Route, privacy, rate-limit, security, and UI contract tests
 ```
 
 ---
@@ -153,11 +157,12 @@ AI CodeMentor/
 | `GET /` | Main AI CodeMentor workspace |
 | `GET /privacy` | Privacy Policy page |
 | `GET /terms` | Terms and Conditions page |
-| `GET /api/health` | Safe runtime status (key configured flag, active model, supported languages/modes) |
-| `POST /api/analyze` | Validates `{ code, language, mode, problem_statement }`, queries Gemini, saves to SQLite, returns structured analysis |
-| `GET /api/history` | Lists recent saved analyses from SQLite (`data/codementor.db`) |
-| `DELETE /api/history/<id>` | Deletes a single saved analysis by row ID |
-| `DELETE /api/history` | Clears all saved analyses from SQLite |
+| `GET /api/health` | Safe runtime status (key configured flag, active model, storage mode, supported languages/modes) |
+| `POST /api/analyze` | Validates input, enforces rate limit, queries Gemini, saves locally if enabled, returns structured analysis |
+| `POST /api/followup` | Answers follow-up mentor questions grounded in current code and analysis summary |
+| `GET /api/history` | Lists recent local SQLite analyses locally; returns empty `browser_local` mode on public Vercel |
+| `DELETE /api/history/<id>` | Deletes a local SQLite analysis by ID (`403 SERVER_HISTORY_DISABLED` on public Vercel) |
+| `DELETE /api/history` | Clears local SQLite analyses (`403 SERVER_HISTORY_DISABLED` on public Vercel) |
 | `POST /api/settings/api-key` | Localhost-only helper (`127.0.0.1` / `::1`) that verifies a Gemini key and writes it to `.env` |
 
 ---
@@ -210,7 +215,15 @@ AI CodeMentor/
 | `PORT` | `5000` | Local HTTP port |
 | `MAX_CODE_LENGTH` | `20000` | Maximum allowed source code length in characters |
 | `MAX_PROBLEM_LENGTH` | `3000` | Maximum allowed optional problem statement length |
-| `DATABASE_PATH` | `data/codementor.db` | Local SQLite database file path |
+| `MAX_FOLLOWUP_QUESTION_LENGTH` | `1000` | Maximum allowed Ask AI follow-up question length |
+| `MAX_ANALYSIS_BUDGET_SECONDS` | `48.0` | Total server time budget across Gemini retries/fallbacks |
+| `RATE_LIMIT_COOLDOWN_SECONDS` | `3` | Minimum seconds between AI requests from the same client IP |
+| `RATE_LIMIT_PER_MINUTE` | `8` | Maximum AI requests per minute per client IP |
+| `RATE_LIMIT_DAILY` | `80` | Maximum AI requests per day per client IP |
+| `UPSTASH_REDIS_REST_URL` | *(optional)* | Upstash Redis REST URL for shared serverless rate limiting |
+| `UPSTASH_REDIS_REST_TOKEN` | *(optional)* | Upstash Redis REST token for shared serverless rate limiting |
+| `ENABLE_SHARED_SERVER_HISTORY` | *(auto)* | Disabled automatically when `VERCEL` or `VERCEL_ENV` is set |
+| `DATABASE_PATH` | `data/codementor.db` | Local SQLite database file path (local desktop usage only) |
 
 ---
 
@@ -222,7 +235,7 @@ Run the automated test suite with `pytest`:
 .\.venv\Scripts\python.exe -m pytest -v
 ```
 
-### Automated Test Coverage (22 Tests)
+### Automated Test Coverage (33 Tests)
 
 - **Language & Prompt Integrity (`tests/test_analysis.py`):**
   - Clean Python code (`overall_status == "looks_good"`, no fabricated errors)
@@ -232,17 +245,18 @@ Run the automated test suite with `pytest`:
   - C++ recursive function complexity and call-stack space reasoning
   - Nested loops evaluated in context (2D matrix `O(R * C)`) with theoretical complexity disclaimer
   - Auto-detect language heuristic (`cpp`, `java`, `python`, `javascript`) and endpoint integration
-- **Routes, Validation, SQLite & Error Handling (`tests/test_app.py`):**
-  - Page routes (`/`, `/privacy`, `/terms`), favicon delivery, clean typography, and strict UI rules
+- **Routes, Security, Privacy, Rate Limits, Follow-Up & UI (`tests/test_app.py`):**
+  - Page routes (`/`, `/privacy`, `/terms`), favicon delivery, clean typography, CodeMirror 6 + workflow UI markup, and static assets (`editor.js`, `app.js`, `style.css`)
   - `/api/health` secret protection (`GEMINI_API_KEY` never leaked)
   - Empty code (`400 EMPTY_CODE`), unsupported language (`400 UNSUPPORTED_LANGUAGE`), oversized code (`400 CODE_TOO_LONG`)
   - Missing or placeholder `GEMINI_API_KEY` (`503 MISSING_API_KEY` without fake mock analysis)
   - Gemini `APIError` mapping (`401` -> `API_AUTH_ERROR`, `404` -> `MODEL_NOT_FOUND`, `429` -> `RATE_LIMITED`)
-  - Malformed AI JSON (`502 INVALID_AI_RESPONSE`) and secret-safe exception handling
-  - JSON `404` for unknown `/api/...` routes
-  - SQLite persistence, single-item delete, and clear-all (`GET` / `DELETE /api/history`)
-  - Localhost API key verification & `.env` write (`POST /api/settings/api-key`) without echoing secrets
-  - Automatic fallback key rotation on `429` rate limit and transient `503` retry recovery
+  - Timeout and request time budget enforcement (`504 AI_TIMEOUT`), malformed AI JSON (`502 INVALID_AI_RESPONSE`), and secret-safe exception handling
+  - Prompt-injection boundary framing (`<untrusted_source_code>`, `<untrusted_problem_statement>`, escaped closing tags, and `system_instruction`)
+  - Public serverless history isolation (`VERCEL=1` forces `browser_local` mode and `403 SERVER_HISTORY_DISABLED` on deletes)
+  - Per-IP cooldown, per-minute, and daily rate limits (in-memory and mocked Upstash Redis pipeline)
+  - Local SQLite persistence, single-item delete, clear-all, and localhost `.env` key setup
+  - Automatic fallback key rotation, model rotation across 503 overloads, all 5 supported languages, and `/api/followup` context/validation
 
 Note: `pytest` tests isolate the SQLite database and mock the Gemini client via `GEMINI_CLIENT_FACTORY` so they run deterministically offline without consuming quota. Live Gemini calls require valid API credentials and network access.
 
@@ -250,10 +264,11 @@ Note: `pytest` tests isolate the SQLite database and mock the Gemini client via 
 
 ## AI Model Usage, Security & Privacy
 
-- **Configured Model:** Uses `gemini-3.6-flash` by default (with `thinking_budget=0`, ~7 to 12s typical response time, a 22s per-call timeout, and automatic 120s cooldown failover across `gemini-3.5-flash`, `gemini-3.5-flash-lite`, and `gemini-3.1-flash-lite`) via the official `google-genai` SDK with `response_mime_type="application/json"` and `response_schema=AnalysisResponse`.
-- **No Code Execution:** Submitted source code is analyzed strictly as static text. The server never compiles, evaluates, or executes user code.
-- **Secret Protection:** `GEMINI_API_KEY` and `GEMINI_FALLBACK_API_KEY` stay exclusively on the backend. `.env` and `data/` are excluded via `.gitignore`, and error handlers strip raw exceptions.
-- **Local Storage Transparency:** Recent analyses are saved in local SQLite (`data/codementor.db`) and can be deleted individually or cleared completely from the Dashboard, as documented in `/privacy`.
+- **Configured Model:** Uses `gemini-3.6-flash` by default (with `thinking_budget=0`, ~7 to 12s typical response time, a 22s per-call timeout, 48s server budget cap, and automatic 120s cooldown failover across `gemini-3.8-flash`, `gemini-3.5-flash-lite`, and `gemini-3.1-flash-lite`) via the official `google-genai` SDK with `response_mime_type="application/json"`, `response_schema`, and strict `system_instruction`.
+- **Untrusted Input Isolation & No Code Execution:** Submitted code, problem descriptions, and follow-up questions are enclosed inside escaped `<untrusted_*>` delimiters and analyzed strictly as static text. The server never compiles, evaluates, or executes user code.
+- **Rate Limiting & Abuse Protection:** AI endpoints enforce per-IP cooldown, per-minute, and daily limits using SHA-256 hashed IP identifiers via Upstash Redis REST (when configured) with in-memory fallback.
+- **Secret Protection:** `GEMINI_API_KEY`, `GEMINI_FALLBACK_API_KEY`, and `UPSTASH_REDIS_REST_TOKEN` stay exclusively on the backend. `.env` and `data/` are excluded via `.gitignore`, and logs omit raw code and secrets.
+- **Public vs. Local History Transparency:** On public Vercel deployments, shared server-side SQLite history is disabled so no visitor can ever view or delete another visitor's code. Optional history stays strictly inside each visitor's own browser (`localStorage`), as documented in `/privacy`.
 
 ---
 
@@ -261,12 +276,14 @@ Note: `pytest` tests isolate the SQLite database and mock the Gemini client via 
 
 1. **Missing or Placeholder API Key (`503 MISSING_API_KEY`):**
    - When `GEMINI_API_KEY` is empty or left as `your_gemini_api_key_here`, `/api/analyze` returns HTTP `503` with setup instructions instead of fabricating a mock AI response.
-2. **Upstream Transient Overloads (`503 AI_SERVICE_UNAVAILABLE`):**
-   - If the Gemini endpoint returns a transient `503` overload, the service automatically retries once and checks any configured `GEMINI_FALLBACK_API_KEY`, returning a clear retry message if all attempts remain overloaded.
+2. **Upstream Transient Overloads (`503 AI_SERVICE_UNAVAILABLE`) & Timeout Budget (`504 AI_TIMEOUT`):**
+   - If Gemini is overloaded or approaches the 48s total server budget, the backend rotates across configured fallback models and returns a clean JSON error instead of crashing with a Vercel gateway timeout.
 3. **Static Text Analysis Boundaries:**
-   - Without compiling or executing code, the mentor cannot verify runtime behavior against external project files, private datasets, or measured hardware timings.
-4. **Test Coverage Scope:**
-   - Automated unit tests directly cover Python, Java, and C++ payloads using mocked Gemini outputs, while C and JavaScript are configured via `services/languages.py` and verified through UI/language registration and heuristic checks.
+   - Without compiling or executing code, the mentor and Visual Code Walkthrough rely on conceptual static analysis rather than live execution traces or hardware benchmarks.
+4. **CDN CodeMirror Fallback:**
+   - CodeMirror 6 loads as browser ES modules from `esm.sh`; if offline or blocked by a strict network firewall, the editor automatically falls back to the built-in line-numbered textarea.
+5. **Distributed Rate Limiting Without Upstash:**
+   - If `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` are unset on Vercel, per-IP limits apply per warm serverless instance rather than globally across all edge containers.
 
 ---
 

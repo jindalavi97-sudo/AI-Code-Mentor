@@ -1,6 +1,7 @@
 """Application configuration for AI CodeMentor."""
 
 import os
+import secrets
 import tempfile
 from pathlib import Path
 from dotenv import dotenv_values, load_dotenv
@@ -82,6 +83,13 @@ def is_serverless_runtime() -> bool:
     )
 
 
+def is_shared_server_history_enabled() -> bool:
+    """Disable shared SQLite history on public serverless deployments for visitor privacy."""
+    if is_serverless_runtime():
+        return os.environ.get("ALLOW_SERVER_HISTORY", "0").strip() == "1"
+    return True
+
+
 def get_default_database_path() -> str:
     """Return project data/codementor.db locally and /tmp/codementor.db on serverless."""
     explicit = os.environ.get("DATABASE_PATH", "").strip()
@@ -95,6 +103,7 @@ def get_default_database_path() -> str:
 class Config:
     """Central configuration loaded from environment variables."""
 
+    SECRET_KEY = os.environ.get("FLASK_SECRET_KEY", "").strip() or secrets.token_hex(32)
     GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
     GEMINI_FALLBACK_API_KEY = os.environ.get("GEMINI_FALLBACK_API_KEY", "").strip()
     GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.6-flash").strip() or "gemini-3.6-flash"
@@ -103,5 +112,13 @@ class Config:
     PORT = int(os.environ.get("PORT", "5000"))
     MAX_CODE_LENGTH = int(os.environ.get("MAX_CODE_LENGTH", "20000"))
     MAX_PROBLEM_LENGTH = int(os.environ.get("MAX_PROBLEM_LENGTH", "3000"))
+    MAX_FOLLOWUP_QUESTION_LENGTH = int(os.environ.get("MAX_FOLLOWUP_QUESTION_LENGTH", "1000"))
+    MAX_CONTENT_LENGTH = int(os.environ.get("MAX_CONTENT_LENGTH", str(96 * 1024)))
+    MAX_ANALYSIS_BUDGET_SECONDS = float(os.environ.get("MAX_ANALYSIS_BUDGET_SECONDS", "48.0"))
+    RATE_LIMIT_COOLDOWN_SECONDS = int(os.environ.get("RATE_LIMIT_COOLDOWN_SECONDS", "3"))
+    RATE_LIMIT_PER_MINUTE = int(os.environ.get("RATE_LIMIT_PER_MINUTE", "8"))
+    RATE_LIMIT_DAILY = int(os.environ.get("RATE_LIMIT_DAILY", "80"))
+    UPSTASH_REDIS_REST_URL = os.environ.get("UPSTASH_REDIS_REST_URL", "").strip()
+    UPSTASH_REDIS_REST_TOKEN = os.environ.get("UPSTASH_REDIS_REST_TOKEN", "").strip()
     DATABASE_PATH = get_default_database_path()
     SUPPORTED_MODES = ("teacher", "direct")

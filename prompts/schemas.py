@@ -165,6 +165,57 @@ class LearningAssistant(BaseModel):
     )
 
 
+class WalkthroughStep(BaseModel):
+    """One conceptual step in a visual algorithm walkthrough."""
+
+    step_number: int = Field(description="1-based step index.")
+    line_reference: str = Field(
+        description="Source line reference such as 'Line 4' or 'Not reliably pinpointed'."
+    )
+    variables_state: str = Field(
+        description="Concise summary of key variables or data structure values at this step."
+    )
+    action: str = Field(description="Short beginner-friendly description of what happens at this step.")
+
+
+class VisualWalkthrough(BaseModel):
+    """Feature 7: Conceptual step-by-step visual walkthrough (not live execution)."""
+
+    suitable_pattern: str = Field(
+        description=(
+            "Pattern category such as Array Traversal, Nested Loops, Linear Search, "
+            "Binary Search, Recursion, Sorting, or Conceptual Walkthrough."
+        )
+    )
+    is_conceptual_only: bool = Field(
+        description="Always true because static analysis cannot execute user code."
+    )
+    disclaimer: str = Field(
+        description=(
+            "Clear note stating this is a conceptual walkthrough based on static code reading, "
+            "not actual program execution."
+        )
+    )
+    sample_input: str = Field(
+        description="Small concrete example input used to illustrate the conceptual walkthrough."
+    )
+    steps: list[WalkthroughStep] = Field(
+        description="3 to 6 concise conceptual steps tracing how variables and control flow progress."
+    )
+
+
+class FollowupResponse(BaseModel):
+    """Structured response for the Ask AI follow-up mentor."""
+
+    answer: str = Field(
+        description="Beginner-friendly answer grounded in the submitted code and analysis."
+    )
+    key_concept: str = Field(description="Main programming concept relevant to this question.")
+    suggested_next_question: str = Field(
+        description="One helpful follow-up question the learner could ask next."
+    )
+
+
 class AnalysisResponse(BaseModel):
     """Complete structured analysis returned by the AI mentor."""
 
@@ -175,3 +226,14 @@ class AnalysisResponse(BaseModel):
     complexity_analysis: ComplexityAnalysis
     optimization: CodeOptimization
     learning_assistant: LearningAssistant
+    visual_walkthrough: VisualWalkthrough = Field(
+        default_factory=lambda: VisualWalkthrough(
+            suitable_pattern="Conceptual Walkthrough",
+            is_conceptual_only=True,
+            disclaimer=(
+                "Conceptual walkthrough based on static code reading, not actual program execution."
+            ),
+            sample_input="Representative input based on code structure.",
+            steps=[],
+        )
+    )
