@@ -111,7 +111,7 @@ def analyze_code_with_gemini(
             status_code=503,
         )
 
-    resolved_model = (model_name or Config.GEMINI_MODEL).strip() or "gemini-3.6-flash"
+    resolved_model = (model_name or Config.GEMINI_MODEL).strip() or "gemini-3.5-flash-lite"
 
     language_spec = None
     auto_hint = None
@@ -162,7 +162,14 @@ def analyze_code_with_gemini(
             has_next_key = idx + 1 < len(candidate_keys)
             for attempt in range(max_attempts):
                 try:
-                    client = client_factory(active_key) if client_factory else genai.Client(api_key=active_key)
+                    client = (
+                        client_factory(active_key)
+                        if client_factory
+                        else genai.Client(
+                            api_key=active_key,
+                            http_options=types.HttpOptions(timeout=18000),
+                        )
+                    )
                     response = client.models.generate_content(
                         model=active_model,
                         contents=prompt,
@@ -232,7 +239,15 @@ def analyze_code_with_gemini(
                         status_code=502,
                     ) from exc
                 except Exception as exc:
-                    logger.warning("Unexpected error communicating with Gemini API: %s", type(exc).__name__)
+                    exc_name = type(exc).__name__
+                    logger.warning("Unexpected error communicating with Gemini API: %s", exc_name)
+                    if ("timeout" in exc_name.lower() or isinstance(exc, TimeoutError)) and has_next_model:
+                        last_error = AIServiceError(
+                            "The Gemini AI service timed out. Please try again in a few seconds.",
+                            error_code="AI_TIMEOUT",
+                            status_code=504,
+                        )
+                        break
                     raise AIServiceError(
                         "An error occurred while contacting the AI service. Check your internet connection and configuration.",
                         error_code="AI_CONNECTION_ERROR",
@@ -279,7 +294,7 @@ def verify_gemini_api_key(
             status_code=400,
         )
 
-    resolved_model = (model_name or Config.GEMINI_MODEL).strip() or "gemini-3.6-flash"
+    resolved_model = (model_name or Config.GEMINI_MODEL).strip() or "gemini-3.5-flash-lite"
     try:
         client = client_factory(clean_key) if client_factory else genai.Client(api_key=clean_key)
         client.models.get(model=resolved_model)
