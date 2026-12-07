@@ -420,3 +420,33 @@ def test_fallback_api_key_used_on_primary_rate_limit():
     )
     assert res.status_code == 200
     assert attempted_keys == ["primary-rate-limited", "backup-working-key"]
+
+
+def test_transient_503_retries_and_succeeds():
+    payload = make_valid_analysis_dict(mode="teacher", detected_language="Python")
+    attempts = {"count": 0}
+
+    def transient_factory(_api_key: str):
+        class Models:
+            def generate_content(self, **_kwargs):
+                attempts["count"] += 1
+                if attempts["count"] == 1:
+                    raise genai_errors.APIError(503, {"error": {"message": "busy", "status": "UNAVAILABLE"}})
+                return SimpleNamespace(text=json.dumps(payload))
+
+        return SimpleNamespace(models=Models())
+
+    app = create_app(
+        {
+            "TESTING": True,
+            "GEMINI_API_KEY": "primary-key",
+            "GEMINI_CLIENT_FACTORY": transient_factory,
+        }
+    )
+    client = app.test_client()
+    res = client.post(
+        "/api/analyze",
+        json={"code": "print(1)", "language": "python", "mode": "teacher"},
+    )
+    assert res.status_code == 200
+    assert attempts["count"] == 2

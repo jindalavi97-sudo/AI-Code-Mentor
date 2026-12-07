@@ -12,7 +12,7 @@ DEFAULT_DB_PATH = Path(__file__).resolve().parent.parent / "data" / "codementor.
 def _connect(db_path: Path | str) -> sqlite3.Connection:
     path = Path(db_path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(path))
+    conn = sqlite3.connect(str(path), timeout=10.0)
     conn.row_factory = sqlite3.Row
     return conn
 

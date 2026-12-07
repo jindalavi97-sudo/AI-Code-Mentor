@@ -2,6 +2,7 @@
 
 import json
 import logging
+import time
 from typing import Any
 
 from google import genai
@@ -135,58 +136,79 @@ def analyze_code_with_gemini(
     last_error: AIServiceError | None = None
     for idx, active_key in enumerate(candidate_keys):
         has_next = idx + 1 < len(candidate_keys)
-        try:
-            client = client_factory(active_key) if client_factory else genai.Client(api_key=active_key)
-            response = client.models.generate_content(
-                model=resolved_model,
-                contents=prompt,
-                config=types.GenerateContentConfig(
-                    response_mime_type="application/json",
-                    response_schema=AnalysisResponse,
-                    temperature=0.2,
-                ),
-            )
-            last_error = None
-            break
-        except genai_errors.APIError as exc:
-            status_code = getattr(exc, "code", None)
-            logger.warning("Gemini API error occurred (status=%s, key_index=%s)", status_code, idx)
-            if status_code == 429:
-                last_error = AIServiceError(
-                    "Gemini API rate limit reached. Wait a moment and submit your request again.",
-                    error_code="RATE_LIMITED",
-                    status_code=429,
+        for attempt in range(2):
+            try:
+                client = client_factory(active_key) if client_factory else genai.Client(api_key=active_key)
+                response = client.models.generate_content(
+                    model=resolved_model,
+                    contents=prompt,
+                    config=types.GenerateContentConfig(
+                        response_mime_type="application/json",
+                        response_schema=AnalysisResponse,
+                        temperature=0.2,
+                    ),
                 )
-                if has_next:
-                    continue
-                raise last_error from exc
-            if status_code in (400, 401, 403):
-                last_error = AIServiceError(
-                    "Gemini API rejected the request or API key. Verify that GEMINI_API_KEY in .env is a valid Google AI Studio key.",
-                    error_code="API_AUTH_ERROR",
-                    status_code=502,
+                last_error = None
+                break
+            except genai_errors.APIError as exc:
+                status_code = getattr(exc, "code", None)
+                logger.warning(
+                    "Gemini API error occurred (status=%s, key_index=%s, attempt=%s)",
+                    status_code,
+                    idx,
+                    attempt,
                 )
-                if has_next and status_code in (401, 403):
-                    continue
-                raise last_error from exc
-            if status_code == 404:
+                if status_code == 429:
+                    last_error = AIServiceError(
+                        "Gemini API rate limit reached. Wait a moment and submit your request again.",
+                        error_code="RATE_LIMITED",
+                        status_code=429,
+                    )
+                    if has_next:
+                        break
+                    raise last_error from exc
+                if status_code in (400, 401, 403):
+                    last_error = AIServiceError(
+                        "Gemini API rejected the request or API key. Verify that GEMINI_API_KEY in .env is a valid Google AI Studio key.",
+                        error_code="API_AUTH_ERROR",
+                        status_code=502,
+                    )
+                    if has_next and status_code in (401, 403):
+                        break
+                    raise last_error from exc
+                if status_code == 404:
+                    raise AIServiceError(
+                        "Configured GEMINI_MODEL was not found or is unavailable. Check GEMINI_MODEL in .env (for example, gemini-3.5-flash-lite).",
+                        error_code="MODEL_NOT_FOUND",
+                        status_code=502,
+                    ) from exc
+                if status_code in (500, 502, 503, 504):
+                    last_error = AIServiceError(
+                        "The Gemini AI service is temporarily busy. Please try again in a few seconds.",
+                        error_code="AI_SERVICE_UNAVAILABLE",
+                        status_code=503,
+                    )
+                    if attempt == 0:
+                        if client_factory is None:
+                            time.sleep(0.6)
+                        continue
+                    if has_next:
+                        break
+                    raise last_error from exc
                 raise AIServiceError(
-                    "Configured GEMINI_MODEL was not found or is unavailable. Check GEMINI_MODEL in .env (for example, gemini-3.5-flash-lite).",
-                    error_code="MODEL_NOT_FOUND",
+                    "Unable to complete analysis with the Gemini API right now. Please try again shortly.",
+                    error_code="AI_API_ERROR",
                     status_code=502,
                 ) from exc
-            raise AIServiceError(
-                "Unable to complete analysis with the Gemini API right now. Please try again shortly.",
-                error_code="AI_API_ERROR",
-                status_code=502,
-            ) from exc
-        except Exception as exc:
-            logger.warning("Unexpected error communicating with Gemini API: %s", type(exc).__name__)
-            raise AIServiceError(
-                "An error occurred while contacting the AI service. Check your internet connection and configuration.",
-                error_code="AI_CONNECTION_ERROR",
-                status_code=502,
-            ) from exc
+            except Exception as exc:
+                logger.warning("Unexpected error communicating with Gemini API: %s", type(exc).__name__)
+                raise AIServiceError(
+                    "An error occurred while contacting the AI service. Check your internet connection and configuration.",
+                    error_code="AI_CONNECTION_ERROR",
+                    status_code=502,
+                ) from exc
+        if response is not None:
+            break
 
     if last_error is not None:
         raise last_error

@@ -154,7 +154,7 @@ def create_app(test_config: dict | None = None) -> Flask:
     def save_api_key():
         """Save and verify GEMINI_API_KEY in local .env for local development setups."""
         remote_addr = (request.remote_addr or "").strip()
-        is_local = remote_addr in ("127.0.0.1", "::1", "")
+        is_local = remote_addr in ("127.0.0.1", "::1", "::ffff:127.0.0.1", "")
         if not app.config.get("TESTING") and not is_local:
             return (
                 jsonify(
