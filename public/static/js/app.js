@@ -416,10 +416,25 @@
     analyzerError.classList.add("hidden");
   }
 
+  let loadingTimerId = null;
+
   function setLoading(loading) {
     state.isLoading = loading;
     analyzeBtn.disabled = loading;
-    analyzeBtnText.textContent = loading ? "Analyzing..." : "Analyze Code";
+    if (loadingTimerId) {
+      clearInterval(loadingTimerId);
+      loadingTimerId = null;
+    }
+    if (loading) {
+      let elapsedSeconds = 0;
+      analyzeBtnText.textContent = "Analyzing... (0s)";
+      loadingTimerId = setInterval(() => {
+        elapsedSeconds += 1;
+        analyzeBtnText.textContent = `Analyzing... (${elapsedSeconds}s)`;
+      }, 1000);
+    } else {
+      analyzeBtnText.textContent = "Analyze Code";
+    }
     loadingIndicator.classList.toggle("hidden", !loading);
   }
 
@@ -1069,8 +1084,8 @@
       state.lastAnalysis = data.analysis;
       state.activeResultTab = "all";
 
-      await loadAndRenderHistory();
       renderAnalysisResults();
+      loadAndRenderHistory();
     } catch (_err) {
       showError("Could not reach the AI CodeMentor server. Make sure the Flask app is running locally.");
     } finally {

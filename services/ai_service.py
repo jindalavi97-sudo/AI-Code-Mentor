@@ -23,7 +23,7 @@ from services.validation import ValidatedAnalysisInput
 
 logger = logging.getLogger(__name__)
 
-FALLBACK_MODELS = ("gemini-3.1-flash-lite", "gemini-3.6-flash")
+FALLBACK_MODELS = ("gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite")
 
 
 class AIServiceError(Exception):
@@ -111,7 +111,7 @@ def analyze_code_with_gemini(
             status_code=503,
         )
 
-    resolved_model = (model_name or Config.GEMINI_MODEL).strip() or "gemini-3.5-flash-lite"
+    resolved_model = (model_name or Config.GEMINI_MODEL).strip() or "gemini-3.6-flash"
 
     language_spec = None
     auto_hint = None
@@ -145,7 +145,18 @@ def analyze_code_with_gemini(
 
     for model_idx, active_model in enumerate(candidate_models):
         is_primary_model = model_idx == 0
-        max_attempts = 2 if is_primary_model else 1
+        has_next_model = model_idx + 1 < len(candidate_models)
+        # Only retry the same model when no faster fallback model remains,
+        # avoiding 15-20s delays when a single model hits a 503 demand spike.
+        max_attempts = 1 if has_next_model else 2
+
+        config_kwargs: dict[str, Any] = {
+            "response_mime_type": "application/json",
+            "response_schema": AnalysisResponse,
+            "temperature": 0.2,
+        }
+        if "lite" not in active_model.lower():
+            config_kwargs["thinking_config"] = types.ThinkingConfig(thinking_budget=0)
 
         for idx, active_key in enumerate(candidate_keys):
             has_next_key = idx + 1 < len(candidate_keys)
@@ -155,11 +166,7 @@ def analyze_code_with_gemini(
                     response = client.models.generate_content(
                         model=active_model,
                         contents=prompt,
-                        config=types.GenerateContentConfig(
-                            response_mime_type="application/json",
-                            response_schema=AnalysisResponse,
-                            temperature=0.2,
-                        ),
+                        config=types.GenerateContentConfig(**config_kwargs),
                     )
                     last_error = None
                     break
@@ -180,7 +187,7 @@ def analyze_code_with_gemini(
                         )
                         if has_next_key:
                             break
-                        if model_idx + 1 < len(candidate_models):
+                        if has_next_model:
                             break
                         raise last_error from exc
                     if status_code in (400, 401, 403):
@@ -193,11 +200,11 @@ def analyze_code_with_gemini(
                             break
                         raise last_error from exc
                     if status_code == 404:
-                        if not is_primary_model and model_idx + 1 < len(candidate_models):
+                        if not is_primary_model and has_next_model:
                             break
                         if is_primary_model:
                             raise AIServiceError(
-                                "Configured GEMINI_MODEL was not found or is unavailable. Check GEMINI_MODEL in .env (for example, gemini-3.5-flash-lite).",
+                                "Configured GEMINI_MODEL was not found or is unavailable. Check GEMINI_MODEL in .env (for example, gemini-3.6-flash).",
                                 error_code="MODEL_NOT_FOUND",
                                 status_code=502,
                             ) from exc
@@ -210,9 +217,15 @@ def analyze_code_with_gemini(
                         )
                         if attempt + 1 < max_attempts:
                             if client_factory is None:
-                                time.sleep(1.2)
+                                time.sleep(0.5)
                             continue
-                        break
+                        # Move immediately to the next fallback model on 503 rather
+                        # than repeating the same overloaded model across keys.
+                        if has_next_model:
+                            break
+                        if has_next_key:
+                            break
+                        raise last_error from exc
                     raise AIServiceError(
                         "Unable to complete analysis with the Gemini API right now. Please try again shortly.",
                         error_code="AI_API_ERROR",
@@ -226,6 +239,8 @@ def analyze_code_with_gemini(
                         status_code=502,
                     ) from exc
             if response is not None:
+                break
+            if last_error is not None and last_error.error_code == "AI_SERVICE_UNAVAILABLE" and has_next_model:
                 break
         if response is not None:
             break
@@ -264,7 +279,7 @@ def verify_gemini_api_key(
             status_code=400,
         )
 
-    resolved_model = (model_name or Config.GEMINI_MODEL).strip() or "gemini-3.5-flash-lite"
+    resolved_model = (model_name or Config.GEMINI_MODEL).strip() or "gemini-3.6-flash"
     try:
         client = client_factory(clean_key) if client_factory else genai.Client(api_key=clean_key)
         client.models.get(model=resolved_model)

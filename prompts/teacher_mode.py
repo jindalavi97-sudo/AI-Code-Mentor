@@ -61,4 +61,5 @@ SUBMITTED CODE (with line numbers for review reference only):
 {format_numbered_code(code)}
 ```
 
-Provide a complete JSON response matching the required schema, prioritizing clear reasoning in thinking_process and educational clarity across all sections."""
+Provide a complete JSON response matching the required schema, prioritizing clear reasoning in thinking_process and educational clarity across all sections.
+Keep each text field concise and direct (1 to 3 crisp sentences, short bullet points) so the response stays clear and fast to read."""

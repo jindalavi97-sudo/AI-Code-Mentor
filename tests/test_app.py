@@ -520,6 +520,7 @@ def test_503_rotates_to_fallback_model_and_succeeds():
         {
             "TESTING": True,
             "GEMINI_API_KEY": "primary-key",
+            "GEMINI_MODEL": "gemini-3.5-flash-lite",
             "GEMINI_CLIENT_FACTORY": model_fallback_factory,
         }
     )
@@ -530,4 +531,4 @@ def test_503_rotates_to_fallback_model_and_succeeds():
     )
     assert res.status_code == 200
     assert "gemini-3.5-flash-lite" in attempted_models
-    assert "gemini-3.1-flash-lite" in attempted_models
+    assert "gemini-3.6-flash" in attempted_models

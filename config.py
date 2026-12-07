@@ -31,8 +31,8 @@ def get_live_gemini_settings() -> tuple[str, str]:
     """
     env_values = dotenv_values(ENV_FILE) if ENV_FILE.is_file() else {}
     raw_key = str(env_values.get("GEMINI_API_KEY") or os.environ.get("GEMINI_API_KEY") or "").strip()
-    raw_model = str(env_values.get("GEMINI_MODEL") or os.environ.get("GEMINI_MODEL") or "gemini-3.5-flash-lite").strip()
-    return raw_key, raw_model or "gemini-3.5-flash-lite"
+    raw_model = str(env_values.get("GEMINI_MODEL") or os.environ.get("GEMINI_MODEL") or "gemini-3.6-flash").strip()
+    return raw_key, raw_model or "gemini-3.6-flash"
 
 
 def get_live_gemini_fallback_keys() -> list[str]:
@@ -97,7 +97,7 @@ class Config:
 
     GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
     GEMINI_FALLBACK_API_KEY = os.environ.get("GEMINI_FALLBACK_API_KEY", "").strip()
-    GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite"
+    GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.6-flash").strip() or "gemini-3.6-flash"
     FLASK_ENV = os.environ.get("FLASK_ENV", "development").strip()
     FLASK_DEBUG = os.environ.get("FLASK_DEBUG", "0").strip() == "1"
     PORT = int(os.environ.get("PORT", "5000"))

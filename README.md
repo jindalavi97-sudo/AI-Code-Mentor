@@ -204,7 +204,7 @@ AI CodeMentor/
 |---|---|---|
 | `GEMINI_API_KEY` | *(required)* | Primary Google Gemini API key (read server-side from `.env` or environment) |
 | `GEMINI_FALLBACK_API_KEY` | *(optional)* | Secondary key used automatically if the primary key hits `429` or `401`/`403`, or after a transient `503` retry |
-| `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Gemini model ID passed to `google-genai` |
+| `GEMINI_MODEL` | `gemini-3.6-flash` | Gemini model ID passed to `google-genai` |
 | `FLASK_ENV` | `development` | Flask environment mode |
 | `FLASK_DEBUG` | `0` | Set to `1` only for local debugging |
 | `PORT` | `5000` | Local HTTP port |
@@ -250,7 +250,7 @@ Note: `pytest` tests isolate the SQLite database and mock the Gemini client via 
 
 ## AI Model Usage, Security & Privacy
 
-- **Configured Model:** Uses `gemini-3.5-flash-lite` by default via the official `google-genai` SDK with `response_mime_type="application/json"` and `response_schema=AnalysisResponse`.
+- **Configured Model:** Uses `gemini-3.6-flash` by default (with `thinking_budget=0` for fast responses and automatic fallback to `gemini-3.5-flash-lite` / `gemini-3.1-flash-lite` on `503` spikes) via the official `google-genai` SDK with `response_mime_type="application/json"` and `response_schema=AnalysisResponse`.
 - **No Code Execution:** Submitted source code is analyzed strictly as static text. The server never compiles, evaluates, or executes user code.
 - **Secret Protection:** `GEMINI_API_KEY` and `GEMINI_FALLBACK_API_KEY` stay exclusively on the backend. `.env` and `data/` are excluded via `.gitignore`, and error handlers strip raw exceptions.
 - **Local Storage Transparency:** Recent analyses are saved in local SQLite (`data/codementor.db`) and can be deleted individually or cleared completely from the Dashboard, as documented in `/privacy`.

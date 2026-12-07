@@ -55,4 +55,4 @@ SUBMITTED CODE (with line numbers for review reference only):
 {format_numbered_code(code)}
 ```
 
-Return valid JSON matching the required schema."""
+Return valid JSON matching the required schema. Keep every text field crisp and concise (1 to 2 short sentences or brief bullets)."""
