@@ -499,3 +499,35 @@ def test_resolve_writable_db_path_falls_back_on_readonly_error(monkeypatch, tmp_
     monkeypatch.setattr(Path, "mkdir", fake_mkdir)
     resolved = resolve_writable_db_path(readonly_target)
     assert resolved.parent == Path(tempfile.gettempdir())
+
+
+def test_503_rotates_to_fallback_model_and_succeeds():
+    payload = make_valid_analysis_dict(mode="direct", detected_language="Python")
+    attempted_models = []
+
+    def model_fallback_factory(_api_key: str):
+        class Models:
+            def generate_content(self, **kwargs):
+                model = kwargs.get("model")
+                attempted_models.append(model)
+                if model == "gemini-3.5-flash-lite":
+                    raise genai_errors.APIError(503, {"error": {"message": "busy", "status": "UNAVAILABLE"}})
+                return SimpleNamespace(text=json.dumps(payload))
+
+        return SimpleNamespace(models=Models())
+
+    app = create_app(
+        {
+            "TESTING": True,
+            "GEMINI_API_KEY": "primary-key",
+            "GEMINI_CLIENT_FACTORY": model_fallback_factory,
+        }
+    )
+    client = app.test_client()
+    res = client.post(
+        "/api/analyze",
+        json={"code": "print(1)", "language": "python", "mode": "direct"},
+    )
+    assert res.status_code == 200
+    assert "gemini-3.5-flash-lite" in attempted_models
+    assert "gemini-3.1-flash-lite" in attempted_models

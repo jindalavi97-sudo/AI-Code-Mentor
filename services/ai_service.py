@@ -23,6 +23,8 @@ from services.validation import ValidatedAnalysisInput
 
 logger = logging.getLogger(__name__)
 
+FALLBACK_MODELS = ("gemini-3.1-flash-lite", "gemini-3.6-flash")
+
 
 class AIServiceError(Exception):
     """Domain-level error returned safely to the API layer without leaking secrets."""
@@ -137,81 +139,94 @@ def analyze_code_with_gemini(
             auto_hint=auto_hint,
         )
 
+    candidate_models = [resolved_model] + [m for m in FALLBACK_MODELS if m != resolved_model]
     response = None
     last_error: AIServiceError | None = None
-    for idx, active_key in enumerate(candidate_keys):
-        has_next = idx + 1 < len(candidate_keys)
-        for attempt in range(2):
-            try:
-                client = client_factory(active_key) if client_factory else genai.Client(api_key=active_key)
-                response = client.models.generate_content(
-                    model=resolved_model,
-                    contents=prompt,
-                    config=types.GenerateContentConfig(
-                        response_mime_type="application/json",
-                        response_schema=AnalysisResponse,
-                        temperature=0.2,
-                    ),
-                )
-                last_error = None
-                break
-            except genai_errors.APIError as exc:
-                status_code = getattr(exc, "code", None)
-                logger.warning(
-                    "Gemini API error occurred (status=%s, key_index=%s, attempt=%s)",
-                    status_code,
-                    idx,
-                    attempt,
-                )
-                if status_code == 429:
-                    last_error = AIServiceError(
-                        "Gemini API rate limit reached. Wait a moment and submit your request again.",
-                        error_code="RATE_LIMITED",
-                        status_code=429,
+
+    for model_idx, active_model in enumerate(candidate_models):
+        is_primary_model = model_idx == 0
+        max_attempts = 2 if is_primary_model else 1
+
+        for idx, active_key in enumerate(candidate_keys):
+            has_next_key = idx + 1 < len(candidate_keys)
+            for attempt in range(max_attempts):
+                try:
+                    client = client_factory(active_key) if client_factory else genai.Client(api_key=active_key)
+                    response = client.models.generate_content(
+                        model=active_model,
+                        contents=prompt,
+                        config=types.GenerateContentConfig(
+                            response_mime_type="application/json",
+                            response_schema=AnalysisResponse,
+                            temperature=0.2,
+                        ),
                     )
-                    if has_next:
-                        break
-                    raise last_error from exc
-                if status_code in (400, 401, 403):
-                    last_error = AIServiceError(
-                        "Gemini API rejected the request or API key. Verify that GEMINI_API_KEY in .env is a valid Google AI Studio key.",
-                        error_code="API_AUTH_ERROR",
-                        status_code=502,
+                    last_error = None
+                    break
+                except genai_errors.APIError as exc:
+                    status_code = getattr(exc, "code", None)
+                    logger.warning(
+                        "Gemini API error occurred (model=%s, status=%s, key_index=%s, attempt=%s)",
+                        active_model,
+                        status_code,
+                        idx,
+                        attempt,
                     )
-                    if has_next and status_code in (401, 403):
+                    if status_code == 429:
+                        last_error = AIServiceError(
+                            "Gemini API rate limit reached. Wait a moment and submit your request again.",
+                            error_code="RATE_LIMITED",
+                            status_code=429,
+                        )
+                        if has_next_key:
+                            break
+                        if model_idx + 1 < len(candidate_models):
+                            break
+                        raise last_error from exc
+                    if status_code in (400, 401, 403):
+                        last_error = AIServiceError(
+                            "Gemini API rejected the request or API key. Verify that GEMINI_API_KEY in .env is a valid Google AI Studio key.",
+                            error_code="API_AUTH_ERROR",
+                            status_code=502,
+                        )
+                        if has_next_key and status_code in (401, 403):
+                            break
+                        raise last_error from exc
+                    if status_code == 404:
+                        if not is_primary_model and model_idx + 1 < len(candidate_models):
+                            break
+                        if is_primary_model:
+                            raise AIServiceError(
+                                "Configured GEMINI_MODEL was not found or is unavailable. Check GEMINI_MODEL in .env (for example, gemini-3.5-flash-lite).",
+                                error_code="MODEL_NOT_FOUND",
+                                status_code=502,
+                            ) from exc
                         break
-                    raise last_error from exc
-                if status_code == 404:
+                    if status_code in (500, 502, 503, 504):
+                        last_error = AIServiceError(
+                            "The Gemini AI service is temporarily busy. Please try again in a few seconds.",
+                            error_code="AI_SERVICE_UNAVAILABLE",
+                            status_code=503,
+                        )
+                        if attempt + 1 < max_attempts:
+                            if client_factory is None:
+                                time.sleep(1.2)
+                            continue
+                        break
                     raise AIServiceError(
-                        "Configured GEMINI_MODEL was not found or is unavailable. Check GEMINI_MODEL in .env (for example, gemini-3.5-flash-lite).",
-                        error_code="MODEL_NOT_FOUND",
+                        "Unable to complete analysis with the Gemini API right now. Please try again shortly.",
+                        error_code="AI_API_ERROR",
                         status_code=502,
                     ) from exc
-                if status_code in (500, 502, 503, 504):
-                    last_error = AIServiceError(
-                        "The Gemini AI service is temporarily busy. Please try again in a few seconds.",
-                        error_code="AI_SERVICE_UNAVAILABLE",
-                        status_code=503,
-                    )
-                    if attempt == 0:
-                        if client_factory is None:
-                            time.sleep(0.6)
-                        continue
-                    if has_next:
-                        break
-                    raise last_error from exc
-                raise AIServiceError(
-                    "Unable to complete analysis with the Gemini API right now. Please try again shortly.",
-                    error_code="AI_API_ERROR",
-                    status_code=502,
-                ) from exc
-            except Exception as exc:
-                logger.warning("Unexpected error communicating with Gemini API: %s", type(exc).__name__)
-                raise AIServiceError(
-                    "An error occurred while contacting the AI service. Check your internet connection and configuration.",
-                    error_code="AI_CONNECTION_ERROR",
-                    status_code=502,
-                ) from exc
+                except Exception as exc:
+                    logger.warning("Unexpected error communicating with Gemini API: %s", type(exc).__name__)
+                    raise AIServiceError(
+                        "An error occurred while contacting the AI service. Check your internet connection and configuration.",
+                        error_code="AI_CONNECTION_ERROR",
+                        status_code=502,
+                    ) from exc
+            if response is not None:
+                break
         if response is not None:
             break
 
